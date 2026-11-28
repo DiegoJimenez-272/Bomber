@@ -142,7 +142,7 @@ class AdminUserCreationForm(forms.ModelForm):
             especialidades = EspecialidadVoluntario.objects.filter(Q(activa=True) | Q(voluntarios=self.instance)).distinct()
         self.fields['especialidades'].queryset = especialidades
         self.fields['especialidades'].required = False
-        self.fields['especialidades'].widget = forms.CheckboxSelectMultiple()
+        self.fields['especialidades'].widget = forms.CheckboxSelectMultiple(choices=self.fields['especialidades'].choices)
         for field_name, field in self.fields.items():
             if isinstance(field.widget, forms.CheckboxInput):
                 field.widget.attrs['class'] = 'form-check-input'
@@ -186,7 +186,7 @@ class AdminUserChangeForm(forms.ModelForm):
         especialidades = EspecialidadVoluntario.objects.all()
         self.fields['especialidades'].queryset = especialidades
         self.fields['especialidades'].required = False
-        self.fields['especialidades'].widget = forms.CheckboxSelectMultiple()
+        self.fields['especialidades'].widget = forms.CheckboxSelectMultiple(choices=self.fields['especialidades'].choices)
         self.fields['especialidades'].label_from_instance = lambda item: f'{item.nombre} (inactiva)' if not item.activa else item.nombre
         for field_name, field in self.fields.items():
             if isinstance(field.widget, forms.CheckboxInput):
