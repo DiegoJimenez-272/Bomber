@@ -4284,7 +4284,7 @@ def administracion_view(request):
     pending_users = Usuario.objects.filter(is_active=False).order_by('-date_joined')
 
     # Separamos los usuarios en activos y pendientes de aprobación
-    active_users = base_users.filter(is_active=True).select_related('rol', 'compania').order_by('nombre')
+    active_users = base_users.filter(is_active=True).select_related('rol', 'compania').prefetch_related('especialidades').order_by('nombre')
 
     context = {
         'active_users': active_users,
@@ -4327,7 +4327,7 @@ def user_create_view(request):
             roles = Rol.objects.all().order_by('nombre')
             companias = Compania.objects.all().order_by('nombre')
             pending_users = Usuario.objects.filter(is_active=False).order_by('-date_joined')
-            active_users = base_users.filter(is_active=True).order_by('nombre')
+            active_users = base_users.filter(is_active=True).prefetch_related('especialidades').order_by('nombre')
 
             context = {
                 'active_users': active_users,
@@ -4369,7 +4369,7 @@ def user_edit_view(request, user_id):
             roles = Rol.objects.all().order_by('nombre')
             companias = Compania.objects.all().order_by('nombre')
             pending_users = Usuario.objects.filter(is_active=False).order_by('-date_joined')
-            active_users = base_users.filter(is_active=True).order_by('nombre')
+            active_users = base_users.filter(is_active=True).prefetch_related('especialidades').order_by('nombre')
 
             context = {
                 'active_users': active_users,

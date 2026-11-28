@@ -181,12 +181,13 @@ class AdminUserChangeForm(forms.ModelForm):
         self.fields['rol'].required = False
         self.fields['compania'].queryset = Compania.objects.all()
         self.fields['compania'].required = False
-        especialidades = EspecialidadVoluntario.objects.filter(activa=True)
-        if self.instance.pk:
-            especialidades = EspecialidadVoluntario.objects.filter(Q(activa=True) | Q(voluntarios=self.instance)).distinct()
+        # El formulario de edición es compartido por el modal de varios usuarios;
+        # incluir todas permite mostrar también especialidades inactivas ya asignadas.
+        especialidades = EspecialidadVoluntario.objects.all()
         self.fields['especialidades'].queryset = especialidades
         self.fields['especialidades'].required = False
         self.fields['especialidades'].widget = forms.CheckboxSelectMultiple()
+        self.fields['especialidades'].label_from_instance = lambda item: f'{item.nombre} (inactiva)' if not item.activa else item.nombre
         for field_name, field in self.fields.items():
             if isinstance(field.widget, forms.CheckboxInput):
                 field.widget.attrs['class'] = 'form-check-input'
