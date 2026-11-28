@@ -4198,7 +4198,8 @@ def mantenedor_catalogos_view(request):
                     raise ValueError('Nombre e identificador son obligatorios.')
                 # El orden se gestiona automáticamente; no se solicita al usuario.
                 orden = objeto.orden if objeto else (EspecialidadVoluntario.objects.order_by('-orden').values_list('orden', flat=True).first() or 0) + 1
-                valores = {'slug': slug, 'nombre': nombre, 'orden': orden, 'activa': request.POST.get('activa') == 'on'}
+                activa = request.POST.get('activa') == 'on' if 'activa' in request.POST else (objeto.activa if objeto else True)
+                valores = {'slug': slug, 'nombre': nombre, 'orden': orden, 'activa': activa}
             elif entidad == 'facilitador':
                 nombre = request.POST.get('nombre', '').strip()
                 tipo = request.POST.get('tipo', '')
