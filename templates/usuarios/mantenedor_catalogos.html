@@ -1,46 +1,97 @@
 {% extends 'base_con_condicion.html' %}
-{% load static %}
 {% block title %}Catálogos operativos - {{ block.super }}{% endblock %}
 {% block content %}
-<main class="container-fluid py-3">
-    <header class="d-flex flex-wrap justify-content-between align-items-center gap-3 border-bottom pb-3 mb-4">
-        <div><span class="small fw-bold text-danger text-uppercase">Administración</span><h1 class="h2 mb-1">Catálogos operativos</h1><p class="text-muted mb-0">Administra opciones disponibles en emergencias, actividades y cursos. Los elementos se desactivan para preservar los registros históricos.</p></div>
+<style>
+    .catalog-maintainer { --catalog-red: #dc3545; }
+    .catalog-maintainer .catalog-heading { border-color: var(--bs-border-color) !important; }
+    .catalog-maintainer .catalog-eyebrow { color: var(--catalog-red); letter-spacing: .08em; font-size: .72rem; font-weight: 800; text-transform: uppercase; }
+    .catalog-maintainer .catalog-description { max-width: 760px; }
+    .catalog-maintainer .catalog-note { border: 1px solid rgba(220,53,69,.2); border-left: 4px solid var(--catalog-red); border-radius: .65rem; background: var(--bs-tertiary-bg); color: var(--bs-body-color); }
+    .catalog-maintainer .catalog-tabs { gap: .35rem; border-bottom: 1px solid var(--bs-border-color); }
+    .catalog-maintainer .catalog-tabs .nav-link { border: 1px solid transparent; border-radius: .5rem .5rem 0 0; color: var(--bs-secondary-color); font-weight: 600; padding: .65rem .95rem; }
+    .catalog-maintainer .catalog-tabs .nav-link:hover { color: var(--catalog-red); border-color: rgba(220,53,69,.18); }
+    .catalog-maintainer .catalog-tabs .nav-link.active { color: #fff; background: var(--catalog-red); border-color: var(--catalog-red); }
+    .catalog-maintainer .catalog-card { height: 100%; overflow: hidden; border: 1px solid var(--bs-border-color); border-radius: .75rem; box-shadow: 0 .15rem .45rem rgba(0,0,0,.045); }
+    .catalog-maintainer .catalog-card > .card-header { display: flex; justify-content: space-between; align-items: center; gap: .75rem; padding: .8rem 1rem; font-size: .95rem; }
+    .catalog-maintainer .catalog-card > .card-header .badge { font-weight: 600; }
+    .catalog-maintainer .catalog-card > .card-body { padding: 1rem; }
+    .catalog-maintainer .catalog-card .table-responsive { border: 1px solid var(--bs-border-color); border-radius: .55rem; }
+    .catalog-maintainer .catalog-card .catalog-table tbody tr:last-child td { border-bottom: 0; }
+    .catalog-maintainer .catalog-create { padding: .85rem; margin-bottom: 1rem; border: 1px solid var(--bs-border-color); border-radius: .65rem; background: var(--bs-tertiary-bg); }
+    .catalog-maintainer .catalog-create-title { margin: 0 0 .65rem; color: var(--bs-secondary-color); font-size: .72rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+    .catalog-maintainer .catalog-table { margin: 0; font-size: .84rem; }
+    .catalog-maintainer .catalog-table th { padding: .65rem .75rem; color: var(--bs-secondary-color); font-size: .73rem; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
+    .catalog-maintainer .catalog-table td { padding: .55rem .75rem; vertical-align: middle; }
+    .catalog-maintainer .catalog-table code { color: var(--catalog-red); white-space: nowrap; }
+    .catalog-maintainer .catalog-action summary { color: var(--catalog-red); cursor: pointer; font-weight: 600; white-space: nowrap; }
+    .catalog-maintainer .catalog-action[open] summary { margin-bottom: .65rem; }
+    .catalog-maintainer .catalog-edit { padding: .75rem; border-radius: .6rem; background: var(--bs-tertiary-bg); }
+    .catalog-maintainer .catalog-empty { padding: 1.25rem .75rem !important; text-align: center; color: var(--bs-secondary-color); }
+    .catalog-maintainer .catalog-section-heading { margin: 0 0 1rem; font-size: 1.1rem; font-weight: 700; }
+    .catalog-maintainer .catalog-audit-detail { max-width: 460px; overflow: auto; }
+    .catalog-maintainer .catalog-form-card { height: 100%; overflow: hidden; border: 1px solid var(--bs-border-color); border-radius: .75rem; box-shadow: 0 .15rem .45rem rgba(0,0,0,.045); }
+    .catalog-maintainer .catalog-form-card > .card-header { padding: .8rem 1rem; }
+    .catalog-maintainer .catalog-form-card > .card-body { padding: 1rem; }
+    .catalog-maintainer details > summary { cursor: pointer; color: var(--catalog-red); font-weight: 600; }
+    .catalog-maintainer .catalog-manage-form { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .75rem; border-radius: .6rem; background: var(--bs-tertiary-bg); }
+    .catalog-maintainer .catalog-manage-form .form-control, .catalog-maintainer .catalog-manage-form .form-select { flex: 1 1 9rem; min-width: 8rem; }
+    .catalog-maintainer .catalog-manage-form .form-check { margin: 0 .25rem; white-space: nowrap; }
+    .catalog-maintainer .catalog-table { --bs-table-bg: transparent; }
+    @media (max-width: 575.98px) {
+        .catalog-maintainer .catalog-tabs { flex-wrap: nowrap; overflow-x: auto; }
+        .catalog-maintainer .catalog-tabs .nav-link { padding: .6rem .75rem; white-space: nowrap; font-size: .86rem; }
+        .catalog-maintainer .catalog-card > .card-body { padding: .75rem; }
+        .catalog-maintainer .catalog-table td, .catalog-maintainer .catalog-table th { padding: .5rem; }
+        .catalog-maintainer .catalog-edit .form-control, .catalog-maintainer .catalog-edit .form-select { min-width: 0; }
+    }
+</style>
+<main class="catalog-maintainer container-fluid py-3">
+    <header class="catalog-heading d-flex flex-wrap justify-content-between align-items-center gap-3 border-bottom pb-3 mb-3">
+        <div><span class="catalog-eyebrow">Administración del sistema</span><h1 class="h2 mb-1">Catálogos operativos</h1><p class="catalog-description text-muted mb-0">Gestiona las opciones de emergencias, actividades, personal y cursos desde una sola pantalla.</p></div>
         <a class="btn btn-outline-danger" href="{% url 'administracion' %}"><i class="bi bi-arrow-left me-1"></i>Volver a administración</a>
     </header>
-    {% if messages %}{% for message in messages %}<div class="alert alert-{{ message.tags }} alert-dismissible fade show">{{ message }}<button class="btn-close" data-bs-dismiss="alert"></button></div>{% endfor %}{% endif %}
-    <div class="alert alert-light border-start border-4 border-danger"><i class="bi bi-info-circle text-danger me-2"></i>Las bajas se registran con el administrador que las realizó. Un elemento desactivado deja de ofrecerse en formularios nuevos, pero no se borra ni desaparece de registros existentes.</div>
-    <ul class="nav nav-tabs mb-3" role="tablist">
-        <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#claves" type="button">Tipos y claves</button></li>
-        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#personal" type="button">Especialidades y entidades</button></li>
+    {% if messages %}<div class="mb-3">{% for message in messages %}<div class="alert alert-{{ message.tags }} alert-dismissible fade show mb-2" role="alert">{{ message }}<button class="btn-close" data-bs-dismiss="alert" aria-label="Cerrar"></button></div>{% endfor %}</div>{% endif %}
+    <div class="catalog-note small p-3 mb-3"><i class="bi bi-info-circle text-danger me-2"></i>Desactivar una opción la oculta en registros nuevos. Los datos existentes se conservan, y cada cambio queda asociado al administrador que lo realizó.</div>
+    <ul class="catalog-tabs nav nav-tabs mb-4" role="tablist">
+        <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#emergencias" type="button">Emergencias</button></li>
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#actividades" type="button">Actividades</button></li>
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#personal" type="button">Personal</button></li>
         <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#cursos" type="button">Cursos oficiales</button></li>
         <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#historial" type="button">Historial</button></li>
     </ul>
     <div class="tab-content">
-        <section class="tab-pane fade show active" id="claves">
+        <section class="tab-pane fade show active" id="emergencias">
+            <h2 class="catalog-section-heading">Tipos y claves de emergencia</h2>
             <div class="row g-3">
                 {% include 'usuarios/partials/catalogo_grupo.html' with titulo='Tipos de emergencia' categoria='tipo_emergencia' elementos=tipos_emergencia %}
                 {% include 'usuarios/partials/catalogo_grupo.html' with titulo='Claves de emergencia' categoria='clave_emergencia' elementos=claves_emergencia mostrar_familia=True %}
+            </div>
+        </section>
+        <section class="tab-pane fade" id="actividades">
+            <h2 class="catalog-section-heading">Actividades y citaciones</h2>
+            <div class="row g-3">
                 {% include 'usuarios/partials/catalogo_grupo.html' with titulo='Tipos de actividad' categoria='tipo_actividad' elementos=tipos_actividad %}
                 {% include 'usuarios/partials/catalogo_grupo.html' with titulo='Claves de citación y cursos' categoria='clave_citacion' elementos=claves_citacion %}
             </div>
         </section>
         <section class="tab-pane fade" id="personal">
+            <h2 class="catalog-section-heading">Especialidades, instructores y entidades</h2>
             <div class="row g-3">
-                <div class="col-12 col-xl-6"><div class="card h-100"><div class="card-header fw-bold">Especialidades</div><div class="card-body">
+                <div class="col-12 col-xl-6"><div class="card catalog-form-card"><div class="card-header fw-bold">Especialidades</div><div class="card-body">
                     <form method="post" class="row g-2 mb-3">{% csrf_token %}<input type="hidden" name="entidad" value="especialidad"><input type="hidden" name="accion" value="guardar"><div class="col-sm-5"><input class="form-control" name="nombre" placeholder="Nombre" required></div><div class="col-sm-4"><input class="form-control" name="slug" placeholder="Identificador (slug)" required></div><div class="col-sm-2"><input class="form-control" type="number" name="orden" min="0" value="0" aria-label="Orden"></div><div class="col-sm-1"><button class="btn btn-danger w-100" title="Agregar"><i class="bi bi-plus-lg"></i></button></div><input type="hidden" name="activa" value="on"></form>
                     <div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Especialidad</th><th>Identificador</th><th>Estado / edición</th></tr></thead><tbody>{% for item in especialidades %}<tr><td>{{ item.nombre }}</td><td><code>{{ item.slug }}</code></td><td><details><summary class="text-danger">Gestionar</summary><form method="post" class="mt-2 d-flex gap-1">{% csrf_token %}<input type="hidden" name="entidad" value="especialidad"><input type="hidden" name="accion" value="guardar"><input type="hidden" name="id" value="{{ item.id }}"><input class="form-control form-control-sm" name="nombre" value="{{ item.nombre }}" required><input class="form-control form-control-sm" name="slug" value="{{ item.slug }}" required><input class="form-control form-control-sm" type="number" name="orden" value="{{ item.orden }}" style="max-width:5rem"><label class="form-check ms-2"><input class="form-check-input" type="checkbox" name="activa" {% if item.activa %}checked{% endif %}>Activa</label><button class="btn btn-sm btn-danger">Guardar</button></form><form method="post" class="mt-1">{% csrf_token %}<input type="hidden" name="entidad" value="especialidad"><input type="hidden" name="id" value="{{ item.id }}"><input type="hidden" name="accion" value="{% if item.activa %}desactivar{% else %}reactivar{% endif %}"><button class="btn btn-sm btn-outline-danger">{% if item.activa %}Desactivar{% else %}Reactivar{% endif %}</button></form></details></td></tr>{% empty %}<tr><td colspan="3" class="text-muted">No hay especialidades.</td></tr>{% endfor %}</tbody></table></div>
                 </div></div></div>
-                <div class="col-12 col-xl-6"><div class="card h-100"><div class="card-header fw-bold">Instructores y entidades externas</div><div class="card-body">
+                <div class="col-12 col-xl-6"><div class="card catalog-form-card"><div class="card-header fw-bold">Instructores y entidades externas</div><div class="card-body">
                     <form method="post" class="row g-2 mb-3">{% csrf_token %}<input type="hidden" name="entidad" value="facilitador"><input type="hidden" name="accion" value="guardar"><div class="col-sm-7"><input class="form-control" name="nombre" placeholder="Nombre" required></div><div class="col-sm-4"><select class="form-select" name="tipo">{% for code,label in tipos_facilitador %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</select></div><div class="col-sm-1"><button class="btn btn-danger w-100"><i class="bi bi-plus-lg"></i></button></div><input type="hidden" name="activo" value="on"></form>
                     <div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Nombre</th><th>Tipo</th><th>Estado / edición</th></tr></thead><tbody>{% for item in facilitadores %}<tr><td>{{ item.nombre }}</td><td>{{ item.get_tipo_display }}</td><td><details><summary class="text-danger">Gestionar</summary><form method="post" class="mt-2 d-flex gap-1">{% csrf_token %}<input type="hidden" name="entidad" value="facilitador"><input type="hidden" name="accion" value="guardar"><input type="hidden" name="id" value="{{ item.id }}"><input class="form-control form-control-sm" name="nombre" value="{{ item.nombre }}" required><select class="form-select form-select-sm" name="tipo">{% for code,label in tipos_facilitador %}<option value="{{ code }}" {% if code == item.tipo %}selected{% endif %}>{{ label }}</option>{% endfor %}</select><label class="form-check ms-1"><input class="form-check-input" type="checkbox" name="activo" {% if item.activo %}checked{% endif %}>Activo</label><button class="btn btn-sm btn-danger">Guardar</button></form><form method="post" class="mt-1">{% csrf_token %}<input type="hidden" name="entidad" value="facilitador"><input type="hidden" name="id" value="{{ item.id }}"><input type="hidden" name="accion" value="{% if item.activo %}desactivar{% else %}reactivar{% endif %}"><button class="btn btn-sm btn-outline-danger">{% if item.activo %}Desactivar{% else %}Reactivar{% endif %}</button></form></details></td></tr>{% empty %}<tr><td colspan="3" class="text-muted">No hay instructores o entidades.</td></tr>{% endfor %}</tbody></table></div>
                 </div></div></div>
             </div>
         </section>
-        <section class="tab-pane fade" id="cursos"><div class="card"><div class="card-header fw-bold">Cursos de la Malla Curricular</div><div class="card-body">
+        <section class="tab-pane fade" id="cursos"><div class="card catalog-form-card"><div class="card-header fw-bold">Cursos de la Malla Curricular</div><div class="card-body">
             <form method="post" class="row g-2 mb-3">{% csrf_token %}<input type="hidden" name="entidad" value="curso"><input type="hidden" name="accion" value="guardar"><div class="col-md-4"><input class="form-control" name="nombre" placeholder="Nombre del curso" required></div><div class="col-md-4"><select class="form-select" name="nivel">{% for code,label in niveles_malla %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</select></div><div class="col-md-1"><input class="form-control" type="number" name="orden" value="0" min="0" aria-label="Orden"></div><div class="col-md-2"><label><input type="checkbox" name="complementario"> Complementario</label><br><label><input type="checkbox" name="aula_virtual"> Aula virtual</label></div><div class="col-md-1"><button class="btn btn-danger w-100">Agregar</button></div><input type="hidden" name="activo" value="on"></form>
             <div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Curso</th><th>Nivel</th><th>Estado / edición</th></tr></thead><tbody>{% for item in cursos_malla %}<tr><td>{{ item.nombre }}</td><td>{{ item.nivel }}</td><td><details><summary class="text-danger">Gestionar</summary><form method="post" class="mt-2 d-flex flex-wrap gap-2">{% csrf_token %}<input type="hidden" name="entidad" value="curso"><input type="hidden" name="accion" value="guardar"><input type="hidden" name="id" value="{{ item.id }}"><input class="form-control form-control-sm" name="nombre" value="{{ item.nombre }}" required><select class="form-select form-select-sm" name="nivel">{% for code,label in niveles_malla %}<option value="{{ code }}" {% if code == item.nivel %}selected{% endif %}>{{ label }}</option>{% endfor %}</select><input class="form-control form-control-sm" type="number" name="orden" value="{{ item.orden }}" style="max-width:5rem"><label><input type="checkbox" name="complementario" {% if item.complementario %}checked{% endif %}> Complementario</label><label><input type="checkbox" name="aula_virtual" {% if item.aula_virtual %}checked{% endif %}> Aula virtual</label><label><input type="checkbox" name="activo" {% if item.activo %}checked{% endif %}> Activo</label><button class="btn btn-sm btn-danger">Guardar</button></form><form method="post" class="mt-1">{% csrf_token %}<input type="hidden" name="entidad" value="curso"><input type="hidden" name="id" value="{{ item.id }}"><input type="hidden" name="accion" value="{% if item.activo %}desactivar{% else %}reactivar{% endif %}"><button class="btn btn-sm btn-outline-danger">{% if item.activo %}Desactivar{% else %}Reactivar{% endif %}</button></form></details></td></tr>{% empty %}<tr><td colspan="3" class="text-muted">No hay cursos en la malla.</td></tr>{% endfor %}</tbody></table></div>
         </div></div></section>
-        <section class="tab-pane fade" id="historial"><div class="card"><div class="card-header fw-bold">Últimos 100 cambios</div><div class="table-responsive"><table class="table table-hover mb-0"><thead><tr><th>Fecha</th><th>Administrador</th><th>Elemento</th><th>Acción</th><th>Detalle</th></tr></thead><tbody>{% for evento in historial_catalogos %}<tr><td>{{ evento.fecha|date:'d/m/Y H:i' }}</td><td>{{ evento.usuario.get_full_name|default:evento.usuario.email|default:'Usuario eliminado' }}</td><td>{{ evento.objeto_nombre }}</td><td>{{ evento.get_accion_display }}</td><td><details><summary>Ver</summary><pre class="small mb-0">{{ evento.cambios }}</pre></details></td></tr>{% empty %}<tr><td colspan="5" class="text-muted p-3">Aún no hay cambios registrados.</td></tr>{% endfor %}</tbody></table></div></div></section>
+        <section class="tab-pane fade" id="historial"><div class="card catalog-form-card"><div class="card-header fw-bold">Últimos 100 cambios</div><div class="table-responsive"><table class="table table-hover mb-0 catalog-table"><thead><tr><th>Fecha</th><th>Administrador</th><th>Elemento</th><th>Acción</th><th>Detalle</th></tr></thead><tbody>{% for evento in historial_catalogos %}<tr><td>{{ evento.fecha|date:'d/m/Y H:i' }}</td><td>{{ evento.usuario.get_full_name|default:evento.usuario.email|default:'Usuario eliminado' }}</td><td>{{ evento.objeto_nombre }}</td><td>{{ evento.get_accion_display }}</td><td><details><summary>Ver</summary><pre class="small mb-0">{{ evento.cambios }}</pre></details></td></tr>{% empty %}<tr><td colspan="5" class="text-muted p-3">Aún no hay cambios registrados.</td></tr>{% endfor %}</tbody></table></div></div></section>
     </div>
 </main>
 {% endblock %}
