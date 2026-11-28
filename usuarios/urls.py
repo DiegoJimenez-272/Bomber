@@ -21,6 +21,7 @@ urlpatterns = [
     path('novedades/', views.novedades_view, name='novedades'),
     path('dashboard/summary/', views.dashboard_summary_view, name='dashboard_summary'),
     path('dashboard/estadisticas-operativas/', views.estadisticas_operativas_view, name='estadisticas_operativas'),
+    path('dashboard/estadisticas-operativas/exportar-excel/', views.exportar_estadisticas_operativas_excel, name='exportar_estadisticas_operativas_excel'),
 
     # Reportes
     path('reporte/anual/', views.generar_reporte_anual_pdf, name='generar_reporte_anual'),
@@ -85,6 +86,7 @@ urlpatterns = [
 
     # Administración
     path('administracion/', views.administracion_view, name='administracion'),
+    path('administracion/catalogos-operativos/', views.mantenedor_catalogos_view, name='mantenedor_catalogos'),
     path('administracion/user/create/', views.user_create_view, name='user_create'),
     path('administracion/user/<int:user_id>/edit/', views.user_edit_view, name='user_edit'),
     path('administracion/user/<int:user_id>/approve/', views.user_approve_view, name='user_approve'),

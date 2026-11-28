@@ -31,7 +31,7 @@ from reportlab.lib.pagesizes import letter
 import openpyxl
 from reportlab.lib.units import inch
 from .forms import RegistroForm, LoginForm, ProyectoForm, ArchivoProyectoForm, DocumentoForm, CarpetaForm, SalidaTerrenoForm, EmergenciaForm, PerfilForm, PasswordChangeForm, CapacitacionForm, ReunionForm, MantenimientoForm, ArchivoMantenimientoForm, InventarioForm, DevolucionInventarioForm, CajaChicaForm, AdminUserCreationForm, AdminUserChangeForm, RolForm, CompaniaForm, InventarioEditForm, InventarioGroupEditForm, AvisoForm, ReporteErrorForm, PasswordResetRequestForm, PasswordResetVerifyForm, PasswordResetNewPasswordForm, VehiculoForm, VehiculoHojaVidaForm, VehiculoDocumentacionForm, RondaVehiculoForm, LicenciaMedicaForm
-from .models import Rol, Compania, Proyecto, ArchivoProyecto, Documento, Carpeta, SalidaTerreno, SalidaTerrenoUnidad, Emergencia, EmergenciaUnidad, Usuario, Capacitacion, CursoMalla, FacilitadorCapacitacion, Mantenimiento, ArchivoMantenimiento, Inventario, DevolucionInventario, DevolucionInventarioFoto, CajaChica, CuotaVoluntario, Notificacion, Aviso, AvisoDestinatario, ReporteError, PasswordResetCode, RegistroPendiente, Vehiculo, RondaVehiculo, LicenciaMedica
+from .models import CatalogoAdministrable, CatalogoAuditoria, EspecialidadVoluntario, FacilitadorCapacitacion, Rol, Compania, Proyecto, ArchivoProyecto, Documento, Carpeta, SalidaTerreno, SalidaTerrenoUnidad, Emergencia, EmergenciaUnidad, Usuario, Capacitacion, CursoMalla, Mantenimiento, ArchivoMantenimiento, Inventario, DevolucionInventario, DevolucionInventarioFoto, CajaChica, CuotaVoluntario, Notificacion, Aviso, AvisoDestinatario, ReporteError, PasswordResetCode, RegistroPendiente, Vehiculo, RondaVehiculo, LicenciaMedica
 from .decorators import admin_required, permiso_requerido, pertenencia_compania
 from .inventory_permissions import (
     puede_acceder_inventario_compania,
@@ -757,6 +757,7 @@ def estadisticas_operativas_view(request):
         despachos = despachos.filter(unidad__compania_id=compania_id)
     cantidad_despachos = despachos.count()
     tipos_emergencia = dict(Emergencia.TIPO_EMERGENCIA_CHOICES)
+    tipos_emergencia.update(CatalogoAdministrable.objects.filter(categoria='tipo_emergencia').values_list('codigo', 'nombre'))
     emergencias_por_tipo = [
         {'label': tipos_emergencia.get(fila['tipo'], fila['tipo'] or 'Sin tipo'), 'value': fila['total']}
         for fila in emergencias.values('tipo').annotate(total=Count('id')).order_by('-total')
@@ -764,9 +765,12 @@ def estadisticas_operativas_view(request):
 
     meses = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
     emergencias_por_mes = [0] * 12
+    emergencias_por_dia_hora = [[0 for _ in range(24)] for _ in range(7)]
     for fecha in emergencias.values_list('fecha_hora_alarma', flat=True).iterator():
         if fecha:
-            emergencias_por_mes[timezone.localtime(fecha).month - 1] += 1
+            fecha_local = timezone.localtime(fecha)
+            emergencias_por_mes[fecha_local.month - 1] += 1
+            emergencias_por_dia_hora[fecha_local.weekday()][fecha_local.hour] += 1
 
     despachos_por_carro = list(
         despachos.values('unidad__nombre', 'unidad__compania__nombre')
@@ -865,6 +869,134 @@ def estadisticas_operativas_view(request):
         combustible_qs = combustible_qs.filter(compania_id=compania_id)
     gasto_combustible = combustible_qs.aggregate(total=Sum('monto'))['total'] or Decimal('0')
 
+    # Indicadores operativos adicionales, calculados desde registros estructurados.
+    from collections import Counter, defaultdict
+    from statistics import median
+    from .models import RegistroOperativo
+    from .operaciones import RONDAS_CHECKLIST
+    registros_ops = RegistroOperativo.objects.filter(fecha_inicio__gte=inicio.date(), fecha_inicio__lt=fin.date())
+    if compania_id:
+        registros_ops = registros_ops.filter(
+            Q(vehiculo__compania_id=compania_id) | Q(unidades__compania_id=compania_id) |
+            Q(asistentes__compania_id=compania_id) | Q(maquinista__compania_id=compania_id) |
+            Q(aspirante_voluntario__compania_id=compania_id)
+        ).distinct()
+    elif not request.user.is_superuser:
+        registros_ops = RegistroOperativo.objects.none()
+
+    por_codigo = defaultdict(list)
+    for registro in registros_ops.filter(tipo__in=['emergencia', 'emergencia_vehicular']).exclude(hora_despacho__isnull=True).exclude(hora_llegada__isnull=True).only('codigo', 'hora_despacho', 'hora_llegada'):
+        inicio_min = registro.hora_despacho.hour * 60 + registro.hora_despacho.minute
+        fin_min = registro.hora_llegada.hour * 60 + registro.hora_llegada.minute
+        if fin_min < inicio_min:
+            fin_min += 24 * 60
+        por_codigo[registro.codigo or 'Sin código'].append((fin_min - inicio_min) / 60)
+    codigos_label = dict(tipos_emergencia)
+    duracion_mediana_familia = [
+        {'label': codigos_label.get(codigo, codigo), 'value': round(float(median(horas)), 1)}
+        for codigo, horas in sorted(por_codigo.items(), key=lambda pair: (-median(pair[1]), pair[0]))
+    ]
+
+    etiqueta_apoyo = dict(RegistroOperativo.APOYO_CHOICES)
+    conteo_apoyos = Counter()
+    for apoyos in registros_ops.values_list('instituciones_apoyo', flat=True).iterator():
+        if isinstance(apoyos, list):
+            for codigo in apoyos:
+                conteo_apoyos[etiqueta_apoyo.get(str(codigo), str(codigo))] += 1
+    apoyo_instituciones = [{'label': nombre, 'value': total} for nombre, total in conteo_apoyos.most_common()]
+
+    conteo_salidas_tipos = Counter(registros_ops.filter(tipo__in=['servicio_especial', 'se_dirige_6_13', 'rodaje_6_13']).values_list('tipo', flat=True))
+    etiquetas_tipo_op = dict(RegistroOperativo.TIPO_CHOICES)
+    servicios_y_613 = [{'label': etiquetas_tipo_op.get(tipo, tipo), 'value': total} for tipo, total in conteo_salidas_tipos.most_common()]
+
+    registros_novedad = registros_ops.exclude(novedades_unidad='').exclude(novedades_unidad__isnull=True).exclude(novedades_unidad__iregex=r'^\s*sin novedad\s*\.?\s*$')
+    novedades_carro_counter = Counter()
+    novedades_tipo_counter = Counter()
+    grupos_novedad = {
+        'ERA / cilindros': ('era', 'cilindro', 'respiración', 'respiracion'),
+        'Combustible': ('combustible', 'bencina', 'diésel', 'diesel', 'estanque'),
+        'Mangueras / material': ('manguera', 'pitón', 'piton', 'material'),
+        'Mecánica / carrocería': ('mecán', 'mecan', 'carrocer', 'motor', 'freno'),
+        'Luces / balizas': ('luz', 'luces', 'baliza', 'foco'),
+        'Equipo sonoro / sirena': ('sirena', 'bocina', 'sonoro'),
+        'Radio / comunicaciones': ('radio', 'comunicación', 'comunicacion'),
+    }
+    for registro in registros_novedad.prefetch_related('unidades').only('id', 'vehiculo_id', 'novedades_unidad'):
+        texto_novedad = (registro.novedades_unidad or '').casefold()
+        categorias_encontradas = [
+            categoria for categoria, palabras in grupos_novedad.items()
+            if any(palabra in texto_novedad for palabra in palabras)
+        ] or ['Otras']
+        for categoria in categorias_encontradas:
+            novedades_tipo_counter[categoria] += 1
+        unidades_reg = list(registro.unidades.all())
+        if not unidades_reg and registro.vehiculo_id:
+            unidades_reg = [registro.vehiculo]
+        for unidad in unidades_reg:
+            novedades_carro_counter[unidad.nombre] += 1
+    novedades_por_carro = [{'label': nombre, 'value': total} for nombre, total in novedades_carro_counter.most_common()]
+    novedades_por_tipo = [{'label': nombre, 'value': total} for nombre, total in novedades_tipo_counter.most_common()]
+
+    maquinistas_mas_salidas = list(
+        registros_ops.filter(tipo__in=['emergencia', 'emergencia_vehicular'], maquinista__isnull=False)
+        .values('maquinista__nombre', 'maquinista__apellido', 'maquinista__clave_radial')
+        .annotate(total=Count('id')).order_by('-total', 'maquinista__apellido')[:10]
+    )
+    top_maquinistas = [
+        {'label': f"{item['maquinista__nombre']} {item['maquinista__apellido']} ({item['maquinista__clave_radial'] or 'Sin clave'})", 'value': item['total']}
+        for item in maquinistas_mas_salidas
+    ]
+    km_se_dirige_613 = sum(
+        max(0, km_vuelta - km_salida)
+        for km_salida, km_vuelta in registros_ops.filter(tipo__in=['se_dirige_6_13', 'rodaje_6_13'], kilometraje_llegada__isnull=False)
+        .values_list('kilometraje_despacho', 'kilometraje_llegada') if km_salida is not None
+    )
+    km_emergencias_por_carro_counter = Counter()
+    km_emergencias_total = 0
+    for nombre_carro, km_sale, km_llega in registros_ops.filter(
+        tipo__in=['emergencia', 'emergencia_vehicular'], vehiculo__isnull=False,
+        kilometraje_despacho__isnull=False, kilometraje_llegada__isnull=False,
+    ).values_list('vehiculo__nombre', 'kilometraje_despacho', 'kilometraje_llegada'):
+        if km_llega >= km_sale:
+            diferencia_km = km_llega - km_sale
+            km_emergencias_total += diferencia_km
+            km_emergencias_por_carro_counter[nombre_carro] += diferencia_km
+    km_emergencias_por_carro = [{'label': carro, 'value': total} for carro, total in km_emergencias_por_carro_counter.most_common()]
+
+    practicas_por_aspirante = defaultdict(float)
+    for registro in registros_ops.filter(tipo='practica_maquinista').select_related('aspirante_voluntario'):
+        horas = registro.horas_practica
+        if horas is not None:
+            nombre = registro.aspirante_voluntario.nombre_operativo if registro.aspirante_voluntario_id else (registro.aspirante_nombre or 'Sin aspirante')
+            practicas_por_aspirante[nombre] += horas
+    horas_practica_aspirantes = [
+        {'label': nombre, 'value': round(horas, 1)}
+        for nombre, horas in sorted(practicas_por_aspirante.items(), key=lambda pair: (-pair[1], pair[0]))[:15]
+    ]
+
+    combustible_ops = registros_ops.filter(tipo='combustible_6_14', monto_combustible__isnull=False)
+    combustible_por_carro = list(combustible_ops.values('vehiculo__nombre').annotate(total=Sum('monto_combustible')).order_by('-total'))
+    combustible_por_mes_ops = [0] * 12
+    combustible_mes_carro = defaultdict(Decimal)
+    for fecha, monto, nombre_carro in combustible_ops.values_list('fecha_inicio', 'monto_combustible', 'vehiculo__nombre'):
+        combustible_por_mes_ops[fecha.month - 1] += float(monto or 0)
+        combustible_mes_carro[fecha.month - 1] += monto or Decimal('0')
+
+    checklist_labels = {item_id: label for item_id, label, _opciones in RONDAS_CHECKLIST}
+    fallas_checklist = Counter()
+    for checklist in registros_ops.filter(tipo='ronda_maquinistas').values_list('checklist', flat=True).iterator():
+        if not isinstance(checklist, list):
+            continue
+        for item in checklist:
+            if not isinstance(item, dict):
+                continue
+            respuesta = str(item.get('respuesta') or item.get('estado') or '').strip().casefold()
+            detalle = str(item.get('observacion') or '').strip()
+            if respuesta in {'no', 'en mal estado', 'bajo aceite motor', 'bajo refrigerante'} or detalle:
+                etiqueta = checklist_labels.get(item.get('id'), item.get('id') or 'Otro')
+                fallas_checklist[etiqueta] += 1
+    fallas_por_item = [{'label': label, 'value': total} for label, total in fallas_checklist.most_common()]
+
     def agregar_porcentaje(items):
         maximo = max((item['value'] for item in items), default=0)
         return [
@@ -905,6 +1037,10 @@ def estadisticas_operativas_view(request):
         'gasto_combustible': gasto_combustible,
         'meses': meses,
         'emergencias_por_mes': agregar_porcentaje([{'label': label, 'value': value} for label, value in zip(meses, emergencias_por_mes)]),
+        'emergencias_por_dia_hora': [
+            {'label': dia, 'horas': [{'hora': hora, 'value': total, 'intensidad': round(total / max(max(fila) for fila in emergencias_por_dia_hora), 2) if max(max(fila) for fila in emergencias_por_dia_hora) else 0} for hora, total in enumerate(fila)]}
+            for dia, fila in zip(['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'], emergencias_por_dia_hora)
+        ],
         'emergencias_por_tipo': agregar_porcentaje(emergencias_por_tipo),
         'despachos_por_carro': normalizar_barras(despachos_por_carro, 'unidad__nombre', 'total'),
         'salidas_por_carro': normalizar_barras(salidas_por_carro, 'unidad__nombre', 'total'),
@@ -922,8 +1058,267 @@ def estadisticas_operativas_view(request):
             {'label': item['vehiculo'], 'value': float(item['costo'] or 0)} for item in mantenciones_por_vehiculo
         ]),
         'hay_datos_combustible': combustible_qs.exists(),
+        'duracion_mediana_familia': agregar_porcentaje(duracion_mediana_familia),
+        'apoyo_instituciones': agregar_porcentaje(apoyo_instituciones),
+        'servicios_y_613': agregar_porcentaje(servicios_y_613),
+        'novedades_por_carro': agregar_porcentaje(novedades_por_carro),
+        'novedades_por_tipo': agregar_porcentaje(novedades_por_tipo),
+        'top_maquinistas': agregar_porcentaje(top_maquinistas),
+        'km_se_dirige_613': km_se_dirige_613,
+        'km_emergencias_total': km_emergencias_total,
+        'km_emergencias_por_carro': agregar_porcentaje(km_emergencias_por_carro),
+        'horas_practica_aspirantes': agregar_porcentaje(horas_practica_aspirantes),
+        'combustible_por_carro': agregar_porcentaje([{'label': fila['vehiculo__nombre'] or 'Sin carro', 'value': float(fila['total'] or 0)} for fila in combustible_por_carro]),
+        'combustible_por_mes_operativo': agregar_porcentaje([{'label': mes, 'value': total} for mes, total in zip(meses, combustible_por_mes_ops)]),
+        'fallas_por_item': agregar_porcentaje(fallas_por_item),
+        'registros_ops_count': registros_ops.count(),
     }
     return render(request, 'usuarios/estadisticas_operativas.html', contexto)
+
+@login_required
+def exportar_estadisticas_operativas_excel(request):
+    from collections import Counter, defaultdict
+    from statistics import median
+    from .models import RegistroOperativo
+    rol = getattr(request.user, 'rol', None)
+    if not (request.user.is_superuser or bool(rol and rol.ver_estadisticas_operativas)):
+        messages.error(request, 'No tienes permiso para exportar estas estadísticas.')
+        return redirect('dashboard')
+
+    ahora = timezone.localtime()
+    try:
+        anio = int(request.GET.get('anio', ahora.year))
+        if anio < 2000 or anio > ahora.year + 1:
+            raise ValueError
+    except (TypeError, ValueError):
+        anio = ahora.year
+    compania_id = None
+    if request.user.is_superuser:
+        raw_compania = request.GET.get('compania', '')
+        compania_id = int(raw_compania) if raw_compania.isdigit() else None
+        if compania_id and not Compania.objects.filter(pk=compania_id).exists():
+            compania_id = None
+    else:
+        compania_id = request.user.compania_id
+
+    puede_resumen = request.user.is_superuser or bool(rol and rol.ver_resumen_general)
+    puede_emergencias = puede_resumen or bool(rol and rol.ver_emergencias)
+    puede_salidas = puede_resumen or bool(rol and rol.ver_salidas_terreno)
+    puede_rondas = puede_resumen or bool(rol and (rol.ver_mantenimientos or rol.ver_inventario))
+    puede_mantenciones = puede_resumen or bool(rol and rol.ver_mantenimientos)
+    puede_combustible = puede_resumen or request.user.is_superuser or bool(rol and rol.ver_caja_chica)
+    desde = datetime(anio, 1, 1)
+    hasta = datetime(anio + 1, 1, 1)
+    tz = timezone.get_current_timezone()
+    desde_dt = timezone.make_aware(desde, tz)
+    hasta_dt = timezone.make_aware(hasta, tz)
+    emergencias = Emergencia.objects.filter(fecha_hora_alarma__gte=desde_dt, fecha_hora_alarma__lt=hasta_dt) if puede_emergencias else Emergencia.objects.none()
+    salidas = SalidaTerreno.objects.filter(fecha_hora_salida__gte=desde_dt, fecha_hora_salida__lt=hasta_dt) if puede_salidas else SalidaTerreno.objects.none()
+    rondas = RondaVehiculo.objects.filter(fecha__gte=desde_dt, fecha__lt=hasta_dt) if puede_rondas else RondaVehiculo.objects.none()
+    mantenimientos = Mantenimiento.objects.filter(fecha__gte=desde.date(), fecha__lt=hasta.date()) if puede_mantenciones else Mantenimiento.objects.none()
+    if compania_id:
+        emergencias = emergencias.filter(Q(unidades_asistencia__unidad__compania_id=compania_id) | Q(unidades_asistencia__asistentes__compania_id=compania_id) | Q(asistentes__compania_id=compania_id) | Q(oficial_a_cargo__compania_id=compania_id)).distinct()
+        salidas = salidas.filter(Q(unidades__compania_id=compania_id) | Q(asistencias_unidades__asistentes__compania_id=compania_id) | Q(personal_a_cargo__compania_id=compania_id)).distinct()
+        rondas = rondas.filter(vehiculo__compania_id=compania_id)
+        mantenimientos = mantenimientos.filter(Q(compania_caja_id=compania_id) | Q(responsable__compania_id=compania_id)).distinct()
+    elif not request.user.is_superuser:
+        emergencias, salidas, rondas, mantenimientos = Emergencia.objects.none(), SalidaTerreno.objects.none(), RondaVehiculo.objects.none(), Mantenimiento.objects.none()
+
+    wb = openpyxl.Workbook()
+    resumen = wb.active
+    resumen.title = 'Resumen anual'
+    resumen.append(['Indicador', 'Resultado'])
+    resumen.append(['Año', anio])
+    dispatches = EmergenciaUnidad.objects.filter(emergencia__in=emergencias)
+    if compania_id:
+        dispatches = dispatches.filter(unidad__compania_id=compania_id)
+    participantes = set()
+    asistentes_resumen = emergencias
+    asistentes_despachos = dispatches
+    if compania_id:
+        asistentes_resumen = asistentes_resumen.filter(asistentes__compania_id=compania_id)
+        asistentes_despachos = asistentes_despachos.filter(asistentes__compania_id=compania_id)
+    for pk in asistentes_resumen.values_list('asistentes__id', flat=True).distinct():
+        if pk:
+            participantes.add(pk)
+    for pk in asistentes_despachos.values_list('asistentes__id', flat=True).distinct():
+        if pk:
+            participantes.add(pk)
+    resumen.append(['Emergencias', emergencias.count()])
+    resumen.append(['Despachos de carros', dispatches.count()])
+    resumen.append(['Voluntarios distintos participantes', len(participantes)])
+    resumen.append(['Salidas a terreno', salidas.count()])
+    km_salidas = sum(max(0, regreso - salida) for salida, regreso in salidas.filter(kilometraje_regreso__isnull=False).values_list('kilometraje_salida', 'kilometraje_regreso'))
+    resumen.append(['Kilómetros en salidas a terreno', km_salidas])
+    resumen.append(['Rondas de vehículos', rondas.count()])
+    resumen.append(['Mantenimientos', mantenimientos.count()])
+    resumen.append(['Costo de mantenimientos', float(mantenimientos.aggregate(total=Sum('costo'))['total'] or 0)])
+    if puede_combustible:
+        caja_combustible = CajaChica.objects.filter(
+            Q(descripcion__icontains='combustible') | Q(descripcion__icontains='bencina') |
+            Q(descripcion__icontains='diésel') | Q(descripcion__icontains='diesel') |
+            Q(descripcion__icontains='gasolina'), fecha__gte=desde_dt, fecha__lt=hasta_dt, tipo='Egreso',
+        )
+        if compania_id:
+            caja_combustible = caja_combustible.filter(compania_id=compania_id)
+        resumen.append(['Egresos de combustible en Caja (estimado)', float(caja_combustible.aggregate(total=Sum('monto'))['total'] or 0)])
+
+    def crear_hoja(titulo, encabezados, filas):
+        hoja = wb.create_sheet(titulo[:31])
+        hoja.append(encabezados)
+        for fila in filas:
+            hoja.append(list(fila))
+        hoja.freeze_panes = 'A2'
+        hoja.auto_filter.ref = hoja.dimensions
+        for columna in hoja.columns:
+            ancho = min(48, max(12, max(len(str(celda.value or '')) for celda in columna) + 2))
+            hoja.column_dimensions[columna[0].column_letter].width = ancho
+        for celda in hoja[1]:
+            celda.font = openpyxl.styles.Font(bold=True, color='FFFFFF')
+            celda.fill = openpyxl.styles.PatternFill('solid', fgColor='DC3545')
+        return hoja
+
+    crear_hoja('Emergencias por mes', ['Mes', 'Emergencias'], [
+        (['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'][mes - 1], Emergencia.objects.filter(pk__in=emergencias.values('pk'), fecha_hora_alarma__month=mes).count()) for mes in range(1, 13)
+    ])
+    nombres_tipos_emergencia = dict(Emergencia.TIPO_EMERGENCIA_CHOICES)
+    nombres_tipos_emergencia.update(CatalogoAdministrable.objects.filter(categoria='tipo_emergencia').values_list('codigo', 'nombre'))
+    crear_hoja('Emergencias por tipo', ['Tipo / clave', 'Cantidad'], [(nombres_tipos_emergencia.get(tipo, tipo), total) for tipo, total in emergencias.values('tipo').annotate(total=Count('pk')).order_by('-total').values_list('tipo', 'total')])
+    crear_hoja('Despachos por carro', ['Carro', 'Compañía', 'Emergencias despachadas'], dispatches.values('unidad__nombre', 'unidad__compania__nombre').annotate(total=Count('emergencia_id', distinct=True)).order_by('-total').values_list('unidad__nombre', 'unidad__compania__nombre', 'total'))
+    if puede_salidas:
+        crear_hoja('Salidas por carro', ['Carro', 'Compañía', 'Salidas'], SalidaTerrenoUnidad.objects.filter(salida__in=salidas).values('unidad__nombre', 'unidad__compania__nombre').annotate(total=Count('salida_id', distinct=True)).order_by('-total').values_list('unidad__nombre', 'unidad__compania__nombre', 'total'))
+    if puede_rondas:
+        crear_hoja('Rondas por carro', ['Carro', 'Rondas', 'Con hallazgos'], rondas.values('vehiculo__nombre').annotate(total=Count('id'), hallazgos=Count('id', filter=~Q(tipo_hallazgo='Sin novedad'))).order_by('-total').values_list('vehiculo__nombre', 'total', 'hallazgos'))
+        crear_hoja('Hallazgos de rondas', ['Tipo de hallazgo', 'Cantidad'], rondas.exclude(tipo_hallazgo='Sin novedad').values('tipo_hallazgo').annotate(total=Count('id')).order_by('-total').values_list('tipo_hallazgo', 'total'))
+    if puede_mantenciones:
+        crear_hoja('Mantenimiento por vehículo', ['Vehículo', 'Mantenciones', 'Costo'], mantenimientos.values('vehiculo').annotate(total=Count('id'), costo=Sum('costo')).order_by('-costo').values_list('vehiculo', 'total', 'costo'))
+
+    if puede_emergencias:
+        hora_semana = [[0 for _ in range(24)] for _ in range(7)]
+        for fecha in emergencias.values_list('fecha_hora_alarma', flat=True).iterator():
+            if fecha:
+                local = timezone.localtime(fecha)
+                hora_semana[local.weekday()][local.hour] += 1
+        dias = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
+        crear_hoja('Día y hora de alarma', ['Día'] + [f'{h:02d}:00' for h in range(24)], [(dias[dia], *hora_semana[dia]) for dia in range(7)])
+
+        asistencia_carro = set()
+        asistencia_cuartel = set()
+        consulta_carro = dispatches.filter(asistentes__isnull=False)
+        consulta_cuartel = emergencias.filter(asistentes__isnull=False)
+        if compania_id:
+            consulta_carro = consulta_carro.filter(asistentes__compania_id=compania_id)
+            consulta_cuartel = consulta_cuartel.filter(asistentes__compania_id=compania_id)
+        asistencia_carro.update(consulta_carro.values_list('emergencia_id', 'asistentes__id').distinct())
+        asistencia_cuartel.update(consulta_cuartel.values_list('id', 'asistentes__id').distinct())
+        conteo_modalidad = [
+            ('Carro', len(asistencia_carro - asistencia_cuartel)),
+            ('Cuartel', len(asistencia_cuartel - asistencia_carro)),
+            ('Carro y cuartel', len(asistencia_carro & asistencia_cuartel)),
+        ]
+        crear_hoja('Asistencia por modalidad', ['Modalidad', 'Participaciones'], conteo_modalidad)
+        asistencias_voluntario = Counter(usuario_id for _, usuario_id in asistencia_carro | asistencia_cuartel if usuario_id)
+        usuarios_asistencias = Usuario.objects.in_bulk(asistencias_voluntario)
+        crear_hoja('Top voluntarios', ['Voluntario', 'Participaciones'], [
+            (f"{usuarios_asistencias[pk].nombre_operativo} ({usuarios_asistencias[pk].clave_radial or 'Sin clave'})", total)
+            for pk, total in asistencias_voluntario.most_common(15) if pk in usuarios_asistencias
+        ])
+        por_compania_asistencia = Counter()
+        for usuario_id in asistencias_voluntario:
+            voluntario = usuarios_asistencias.get(usuario_id)
+            if voluntario:
+                if compania_id and voluntario.compania_id != compania_id:
+                    continue
+                por_compania_asistencia[voluntario.compania.nombre if voluntario.compania_id else 'Sin compañía'] += asistencias_voluntario[usuario_id]
+        crear_hoja('Asistencia por compañía', ['Compañía actual', 'Participaciones'], por_compania_asistencia.most_common())
+
+    operaciones = RegistroOperativo.objects.filter(fecha_inicio__gte=desde.date(), fecha_inicio__lt=hasta.date())
+    if compania_id:
+        operaciones = operaciones.filter(Q(vehiculo__compania_id=compania_id) | Q(unidades__compania_id=compania_id) | Q(asistentes__compania_id=compania_id) | Q(maquinista__compania_id=compania_id) | Q(aspirante_voluntario__compania_id=compania_id)).distinct()
+    elif not request.user.is_superuser:
+        operaciones = RegistroOperativo.objects.none()
+
+    if puede_emergencias:
+        by_code_hours = defaultdict(list)
+        for registro in operaciones.filter(tipo__in=['emergencia','emergencia_vehicular']).exclude(hora_despacho__isnull=True).exclude(hora_llegada__isnull=True).only('codigo','hora_despacho','hora_llegada'):
+            salida_min = registro.hora_despacho.hour * 60 + registro.hora_despacho.minute
+            llegada_min = registro.hora_llegada.hour * 60 + registro.hora_llegada.minute
+            if llegada_min < salida_min:
+                llegada_min += 24 * 60
+            by_code_hours[registro.codigo or 'Sin código'].append((llegada_min-salida_min)/60)
+        crear_hoja('Duración mediana por clave', ['Clave', 'Mediana (horas)'], [(codigo, round(float(median(valores)),1)) for codigo, valores in sorted(by_code_hours.items())])
+        km_unidad = Counter()
+        km_emergencia = 0
+        for carro, km_sale, km_vuelve in operaciones.filter(tipo__in=['emergencia','emergencia_vehicular'], vehiculo__isnull=False, kilometraje_despacho__isnull=False, kilometraje_llegada__isnull=False).values_list('vehiculo__nombre','kilometraje_despacho','kilometraje_llegada'):
+            if km_vuelve >= km_sale:
+                km = km_vuelve - km_sale
+                km_emergencia += km
+                km_unidad[carro] += km
+        crear_hoja('Km emergencia por carro', ['Carro principal', 'Km registrados'], km_unidad.most_common())
+        resumen.append(['Km en emergencias con odómetros completos', km_emergencia])
+
+    if puede_emergencias or puede_salidas:
+        conteo_apoyo = Counter()
+        for values in operaciones.values_list('instituciones_apoyo', flat=True).iterator():
+            if isinstance(values, list):
+                conteo_apoyo.update(str(value) for value in values)
+        etiquetas_apoyo = dict(RegistroOperativo.APOYO_CHOICES)
+        crear_hoja('Apoyo institucional', ['Institución', 'Registros'], [(etiquetas_apoyo.get(codigo, codigo), total) for codigo, total in conteo_apoyo.most_common()])
+        etiquetas_operativas = dict(RegistroOperativo.TIPO_CHOICES)
+        crear_hoja('Servicios y 6-13', ['Tipo de registro', 'Cantidad'], [(etiquetas_operativas.get(tipo, tipo), total) for tipo, total in operaciones.filter(tipo__in=['servicio_especial','se_dirige_6_13','rodaje_6_13']).values('tipo').annotate(total=Count('id')).order_by('-total').values_list('tipo','total')])
+        novedad_por_unidad = Counter()
+        registros_con_novedad = operaciones.exclude(novedades_unidad='').exclude(novedades_unidad__isnull=True).exclude(novedades_unidad__iregex=r'^\s*sin novedad\s*\.?\s*$').prefetch_related('unidades').select_related('vehiculo')
+        for registro in registros_con_novedad:
+            unidades_registro = list(registro.unidades.all()) or ([registro.vehiculo] if registro.vehiculo_id else [])
+            for unidad in unidades_registro:
+                novedad_por_unidad[unidad.nombre] += 1
+        crear_hoja('Novedades por carro', ['Carro', 'Registros con novedad'], novedad_por_unidad.most_common())
+        grupos = {
+            'ERA / cilindros': ('era','cilindro','respiración','respiracion'), 'Combustible': ('combustible','bencina','diésel','diesel','estanque'),
+            'Mangueras / material': ('manguera','pitón','piton','material'), 'Mecánica / carrocería': ('mecán','mecan','carrocer','motor','freno'),
+            'Luces / balizas': ('luz','luces','baliza','foco'), 'Equipo sonoro / sirena': ('sirena','bocina','sonoro'), 'Radio / comunicaciones': ('radio','comunicación','comunicacion'),
+        }
+        novedad_tipos = Counter()
+        for texto in operaciones.exclude(novedades_unidad='').exclude(novedades_unidad__isnull=True).exclude(novedades_unidad__iregex=r'^\s*sin novedad\s*\.?\s*$').values_list('novedades_unidad', flat=True):
+            lower = texto.casefold()
+            encontrados = [label for label, palabras in grupos.items() if any(palabra in lower for palabra in palabras)] or ['Otras']
+            novedad_tipos.update(encontrados)
+        crear_hoja('Novedades por tipo', ['Tipo (clasificación por texto)', 'Registros'], novedad_tipos.most_common())
+        by_driver = operaciones.filter(tipo__in=['emergencia','emergencia_vehicular'], maquinista__isnull=False).values('maquinista__nombre','maquinista__apellido','maquinista__clave_radial').annotate(total=Count('id')).order_by('-total')[:10]
+        crear_hoja('Maquinistas con más salidas', ['Maquinista', 'Salidas'], [(f"{v['maquinista__nombre']} {v['maquinista__apellido']} ({v['maquinista__clave_radial'] or 'Sin clave'})", v['total']) for v in by_driver])
+        practicas = []
+        for registro in operaciones.filter(tipo='practica_maquinista').select_related('aspirante_voluntario'):
+            if registro.horas_practica is not None:
+                practicas.append((registro.aspirante_voluntario.nombre_operativo if registro.aspirante_voluntario_id else registro.aspirante_nombre or 'Sin aspirante', round(registro.horas_practica,1), registro.fecha_inicio))
+        crear_hoja('Prácticas maquinista', ['Aspirante', 'Horas', 'Fecha'], practicas)
+        from .operaciones import RONDAS_CHECKLIST
+        etiquetas = {item_id: label for item_id, label, _ in RONDAS_CHECKLIST}
+        fallas_checklist = Counter()
+        for checklist in operaciones.filter(tipo='ronda_maquinistas').values_list('checklist', flat=True).iterator():
+            if isinstance(checklist, list):
+                for item in checklist:
+                    if isinstance(item, dict) and (str(item.get('respuesta') or '').strip().casefold() in {'no','en mal estado','bajo aceite motor','bajo refrigerante'} or item.get('observacion')):
+                        fallas_checklist[etiquetas.get(item.get('id'), item.get('id') or 'Otro')] += 1
+        crear_hoja('Ítems de ronda con falla', ['Ítem', 'Veces marcado'], fallas_checklist.most_common())
+        resumen.append(['Kilómetros en movimientos 6-13', sum(max(0, back - out) for out, back in operaciones.filter(tipo__in=['se_dirige_6_13','rodaje_6_13'], kilometraje_llegada__isnull=False).values_list('kilometraje_despacho','kilometraje_llegada') if out is not None)])
+    if puede_combustible:
+        combustible_ops = operaciones.filter(tipo='combustible_6_14', monto_combustible__isnull=False)
+        crear_hoja('Combustible por carro', ['Carro', 'Monto CLP'], combustible_ops.values('vehiculo__nombre').annotate(total=Sum('monto_combustible')).order_by('-total').values_list('vehiculo__nombre','total'))
+        crear_hoja('Combustible por mes', ['Mes', 'Monto CLP'], [(mes, combustible_ops.filter(fecha_inicio__month=i).aggregate(total=Sum('monto_combustible'))['total'] or 0) for i, mes in enumerate(['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'],1)])
+
+    for hoja in wb.worksheets:
+        hoja.freeze_panes = 'A2'
+        hoja.auto_filter.ref = hoja.dimensions
+        for celda in hoja[1]:
+            celda.font = openpyxl.styles.Font(bold=True, color='FFFFFF')
+            celda.fill = openpyxl.styles.PatternFill('solid', fgColor='DC3545')
+    salida = BytesIO()
+    wb.save(salida)
+    salida.seek(0)
+    response = HttpResponse(salida.getvalue(), content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    response['Content-Disposition'] = f'attachment; filename="estadisticas_operativas_{anio}.xlsx"'
+    return response
+
 
 @login_required
 def generar_reporte_anual_pdf(request):
@@ -2972,6 +3367,9 @@ def malla_curricular_view(request):
             messages.error(request, 'No tienes permiso para modificar la malla curricular.')
             return redirect_to_previous_page(request, reverse('malla_curricular'))
         ramo = get_object_or_404(CursoMalla, pk=request.POST.get('ramo_id'))
+        if not ramo.activo:
+            messages.error(request, 'Este curso está desactivado y ya no admite cambios de inscripción. Su historial se conserva.')
+            return redirect_to_previous_page(request, reverse('malla_curricular'))
         usuarios_validos = Usuario.objects.all()
         ids_seleccionados = [
             int(user_id) for user_id in request.POST.getlist('usuarios')
@@ -3029,7 +3427,7 @@ def malla_curricular_view(request):
         'niveles': niveles,
         'usuarios_json': usuarios_json,
         'total_usuarios': Usuario.objects.count(),
-        'total_ramos': CursoMalla.objects.count(),
+        'total_ramos': CursoMalla.objects.filter(activo=True).count(),
         'puede_editar_malla': puede_editar,
     })
 
@@ -3220,7 +3618,7 @@ def capacitaciones_view(request):
         'actividades_internas': actividades_internas,
         'reuniones': reuniones,
         'companias': companias,
-        'cursos_malla': CursoMalla.objects.all().order_by('nivel', 'orden', 'nombre'),
+        'cursos_malla': CursoMalla.objects.filter(activo=True).order_by('nivel', 'orden', 'nombre'),
         'facilitadores': FacilitadorCapacitacion.objects.filter(activo=True).order_by('tipo', 'nombre'),
         'usuarios_companias_json': json.dumps(usuarios_companias),
         'lista_abono': lista_abono,
@@ -3284,7 +3682,7 @@ def capacitacion_edit_view(request, capacitacion_id):
     return render(request, 'usuarios/capacitacion_editar.html', {
         'form': form,
         'capacitacion': capacitacion,
-        'cursos_malla': CursoMalla.objects.all().order_by('nivel', 'orden', 'nombre'),
+        'cursos_malla': CursoMalla.objects.filter(Q(activo=True) | Q(pk=capacitacion.curso_malla_id)).order_by('nivel', 'orden', 'nombre') if capacitacion.curso_malla_id else CursoMalla.objects.filter(activo=True).order_by('nivel', 'orden', 'nombre'),
         'facilitadores': FacilitadorCapacitacion.objects.filter(activo=True).order_by('tipo', 'nombre'),
     })
 
@@ -3722,6 +4120,139 @@ def caja_chica_delete_view(request, movimiento_id):
     return redirect_to_previous_page(request, reverse('caja_chica'))
 
 @login_required
+def mantenedor_catalogos_view(request):
+    rol_nombre = getattr(getattr(request.user, 'rol', None), 'nombre', '').strip().casefold()
+    puede_gestionar_catalogos = bool(request.user.is_superuser or request.user.is_staff or rol_nombre in {'admin', 'administrador'})
+    if not puede_gestionar_catalogos:
+        messages.error(request, 'Solo los administradores del sistema pueden gestionar los catálogos.')
+        return redirect('dashboard')
+
+    if request.method == 'POST':
+        accion = request.POST.get('accion', '')
+        entidad = request.POST.get('entidad', '')
+        object_id = request.POST.get('id') or None
+        modelos = {
+            'catalogo': CatalogoAdministrable,
+            'especialidad': EspecialidadVoluntario,
+            'facilitador': FacilitadorCapacitacion,
+            'curso': CursoMalla,
+        }
+        modelo = modelos.get(entidad)
+        if not modelo:
+            messages.error(request, 'No se reconoce el tipo de elemento.')
+            return redirect('mantenedor_catalogos')
+
+        objeto = modelo.objects.filter(pk=object_id).first() if object_id else None
+        if accion in {'desactivar', 'reactivar'}:
+            if not objeto:
+                messages.error(request, 'No se encontró el elemento solicitado.')
+            else:
+                campo_activo = 'activa' if entidad == 'especialidad' else 'activo'
+                with transaction.atomic():
+                    setattr(objeto, campo_activo, accion == 'reactivar')
+                    objeto.save(update_fields=[campo_activo])
+                    CatalogoAuditoria.objects.create(
+                        entidad=entidad, objeto_id=objeto.pk, objeto_nombre=str(objeto),
+                        accion=accion, cambios={campo_activo: accion == 'reactivar'}, usuario=request.user,
+                    )
+                messages.success(request, f'Elemento {"reactivado" if accion == "reactivar" else "desactivado"}; el historial se conserva.')
+            return redirect('mantenedor_catalogos')
+
+        try:
+            campos_auditoria = {}
+            if entidad == 'catalogo':
+                categoria = request.POST.get('categoria', '')
+                if categoria not in dict(CatalogoAdministrable.CATEGORIAS):
+                    raise ValueError('Selecciona una categoría válida.')
+                codigo = request.POST.get('codigo', '').strip()
+                nombre = request.POST.get('nombre', '').strip()
+                if not codigo or not nombre:
+                    raise ValueError('Código y nombre son obligatorios.')
+                orden = int(request.POST.get('orden') or 0)
+                familia_codigo = request.POST.get('familia_codigo', '').strip()
+                familia_nombre = request.POST.get('familia_nombre', '').strip()
+                if categoria == 'clave_emergencia' and (not familia_codigo or not familia_nombre):
+                    raise ValueError('Completa el código y nombre de la familia para esta clave.')
+                if objeto and objeto.categoria != categoria:
+                    raise ValueError('La categoría de un elemento existente no se puede cambiar.')
+                if objeto and objeto.codigo != codigo:
+                    from .models import RegistroOperativo
+                    if categoria == 'tipo_emergencia':
+                        usado = Emergencia.objects.filter(tipo=objeto.codigo).exists()
+                    elif categoria == 'clave_emergencia':
+                        usado = RegistroOperativo.objects.filter(codigo=objeto.codigo).exists() or Emergencia.objects.filter(tipo=objeto.codigo).exists()
+                    elif categoria == 'tipo_actividad':
+                        usado = Capacitacion.objects.filter(tipo_actividad=objeto.codigo).exists()
+                    else:
+                        usado = Capacitacion.objects.filter(clave_citacion_curso=objeto.codigo).exists()
+                    if usado:
+                        raise ValueError('Este código ya aparece en registros. Desactívalo y crea otro para conservar la trazabilidad histórica.')
+                valores = {'categoria': categoria, 'codigo': codigo, 'nombre': nombre,
+                           'familia_codigo': familia_codigo,
+                           'familia_nombre': familia_nombre,
+                           'orden': orden, 'activo': request.POST.get('activo') == 'on'}
+            elif entidad == 'especialidad':
+                slug = request.POST.get('slug', '').strip()
+                nombre = request.POST.get('nombre', '').strip()
+                if not slug or not nombre:
+                    raise ValueError('Nombre e identificador son obligatorios.')
+                valores = {'slug': slug, 'nombre': nombre, 'orden': int(request.POST.get('orden') or 0), 'activa': request.POST.get('activa') == 'on'}
+            elif entidad == 'facilitador':
+                nombre = request.POST.get('nombre', '').strip()
+                tipo = request.POST.get('tipo', '')
+                if not nombre or tipo not in dict(FacilitadorCapacitacion.TIPO_CHOICES):
+                    raise ValueError('Ingresa un nombre y tipo válidos.')
+                valores = {'nombre': nombre, 'tipo': tipo, 'activo': request.POST.get('activo') == 'on'}
+            else:
+                nombre = request.POST.get('nombre', '').strip()
+                nivel = request.POST.get('nivel', '')
+                if not nombre or nivel not in dict(CursoMalla.NIVELES):
+                    raise ValueError('Ingresa un nombre y nivel válidos.')
+                valores = {'nombre': nombre, 'nivel': nivel, 'orden': int(request.POST.get('orden') or 0),
+                           'complementario': request.POST.get('complementario') == 'on',
+                           'aula_virtual': request.POST.get('aula_virtual') == 'on',
+                           'activo': request.POST.get('activo') == 'on'}
+
+            with transaction.atomic():
+                if objeto:
+                    for campo, valor in valores.items():
+                        anterior = getattr(objeto, campo)
+                        if anterior != valor:
+                            campos_auditoria[campo] = {'antes': str(anterior), 'despues': str(valor)}
+                        setattr(objeto, campo, valor)
+                    objeto.save()
+                    evento = 'editar'
+                else:
+                    objeto = modelo.objects.create(**valores)
+                    campos_auditoria = {campo: str(valor) for campo, valor in valores.items()}
+                    evento = 'crear'
+                CatalogoAuditoria.objects.create(
+                    entidad=entidad, objeto_id=objeto.pk, objeto_nombre=str(objeto),
+                    accion=evento, cambios=campos_auditoria, usuario=request.user,
+                )
+            messages.success(request, 'Elemento guardado correctamente.')
+        except (ValueError, IntegrityError) as error:
+            mensaje = 'El código, nombre o identificador ya existe.' if isinstance(error, IntegrityError) else str(error)
+            messages.error(request, mensaje)
+        return redirect('mantenedor_catalogos')
+
+    catalogos = CatalogoAdministrable.objects.all()
+    contexto = {
+        'tipos_emergencia': catalogos.filter(categoria='tipo_emergencia'),
+        'claves_emergencia': catalogos.filter(categoria='clave_emergencia'),
+        'tipos_actividad': catalogos.filter(categoria='tipo_actividad'),
+        'claves_citacion': catalogos.filter(categoria='clave_citacion'),
+        'especialidades': EspecialidadVoluntario.objects.all(),
+        'facilitadores': FacilitadorCapacitacion.objects.all(),
+        'cursos_malla': CursoMalla.objects.all(),
+        'categorias_catalogo': CatalogoAdministrable.CATEGORIAS,
+        'tipos_facilitador': FacilitadorCapacitacion.TIPO_CHOICES,
+        'niveles_malla': CursoMalla.NIVELES,
+        'historial_catalogos': CatalogoAuditoria.objects.select_related('usuario')[:100],
+    }
+    return render(request, 'usuarios/mantenedor_catalogos.html', contexto)
+
+
 def administracion_view(request):
     # Restringimos el acceso a superusuarios o quienes tengan permiso de ver avisos
     if not request.user.is_superuser and not (request.user.rol and request.user.rol.ver_avisos):
@@ -3766,6 +4297,7 @@ def administracion_view(request):
         'compania_form': compania_form,
         'aviso_form': aviso_form,
         'avisos': avisos,
+        'puede_gestionar_catalogos': bool(request.user.is_superuser or request.user.is_staff or getattr(getattr(request.user, 'rol', None), 'nombre', '').strip().casefold() in {'admin', 'administrador'}),
         'edit_form_user_id': request.session.pop('edit_form_user_id', None) # Para saber qué modal de edición abrir si hay error en la edición de usuario
     }
     return render(request, 'usuarios/administracion.html', context)

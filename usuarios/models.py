@@ -76,6 +76,49 @@ class EspecialidadVoluntario(models.Model):
     def __str__(self):
         return self.nombre
 
+
+class CatalogoAdministrable(models.Model):
+    CATEGORIAS = [
+        ('tipo_emergencia', 'Tipos de emergencia'),
+        ('clave_emergencia', 'Claves de emergencia'),
+        ('tipo_actividad', 'Tipos de actividad'),
+        ('clave_citacion', 'Claves de citación y cursos'),
+    ]
+    categoria = models.CharField(max_length=32, choices=CATEGORIAS)
+    codigo = models.CharField(max_length=50)
+    nombre = models.CharField(max_length=220)
+    familia_codigo = models.CharField(max_length=20, blank=True, default='')
+    familia_nombre = models.CharField(max_length=100, blank=True, default='')
+    activo = models.BooleanField(default=True)
+    orden = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ['categoria', 'orden', 'codigo']
+        constraints = [models.UniqueConstraint(fields=['categoria', 'codigo'], name='unique_catalogo_admin_categoria_codigo')]
+        verbose_name = 'Elemento de catálogo operativo'
+        verbose_name_plural = 'Catálogos operativos'
+
+    def __str__(self):
+        return f'{self.codigo} — {self.nombre}'
+
+
+class CatalogoAuditoria(models.Model):
+    entidad = models.CharField(max_length=50)
+    objeto_id = models.PositiveBigIntegerField()
+    objeto_nombre = models.CharField(max_length=220)
+    accion = models.CharField(max_length=20, choices=[('crear', 'Creación'), ('editar', 'Edición'), ('desactivar', 'Desactivación'), ('reactivar', 'Reactivación')])
+    cambios = models.JSONField(default=dict, blank=True)
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='cambios_catalogos')
+    fecha = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-fecha']
+        verbose_name = 'Cambio de catálogo'
+        verbose_name_plural = 'Historial de cambios de catálogos'
+
+    def __str__(self):
+        return f'{self.get_accion_display()} · {self.objeto_nombre}'
+
 class UsuarioManager(BaseUserManager):
     def miembros_activos(self):
         return self.filter(is_active=True, compania__isnull=False)
@@ -403,7 +446,10 @@ class Emergencia(models.Model):
         ordering = ['-fecha_hora_alarma']
 
     def get_tipo_display(self):
-        return self.tipo_historico or dict(self.TIPO_EMERGENCIA_CHOICES).get(self.tipo, self.tipo)
+        if self.tipo_historico:
+            return self.tipo_historico
+        catalogo = CatalogoAdministrable.objects.filter(categoria='tipo_emergencia', codigo=self.tipo).values_list('nombre', flat=True).first()
+        return catalogo or dict(self.TIPO_EMERGENCIA_CHOICES).get(self.tipo, self.tipo)
 
     def save(self, *args, **kwargs):
         if self.pk and self.tipo_historico:
@@ -517,6 +563,10 @@ class Capacitacion(models.Model):
     def __str__(self):
         return self.nombre
 
+    def get_tipo_actividad_display(self):
+        catalogo = CatalogoAdministrable.objects.filter(categoria='tipo_actividad', codigo=self.tipo_actividad).values_list('nombre', flat=True).first()
+        return catalogo or dict(self.TIPO_ACTIVIDAD_CHOICES).get(self.tipo_actividad, self.tipo_actividad)
+
 
 class CursoMalla(models.Model):
     NIVELES = [
@@ -532,6 +582,7 @@ class CursoMalla(models.Model):
     orden = models.PositiveSmallIntegerField(default=0)
     complementario = models.BooleanField(default=False)
     aula_virtual = models.BooleanField(default=False)
+    activo = models.BooleanField(default=True, verbose_name='Activo')
     usuarios = models.ManyToManyField(
         settings.AUTH_USER_MODEL,
         blank=True,

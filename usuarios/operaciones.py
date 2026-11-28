@@ -14,6 +14,7 @@ from django.utils import timezone
 
 from .models import (
     CajaChica,
+    CatalogoAdministrable,
     Emergencia,
     EmergenciaUnidad,
     RegistroOperativo,
@@ -271,8 +272,22 @@ class RegistroOperativoForm(forms.ModelForm):
         if tipos_disponibles and not self.is_bound:
             self.fields['tipo'].initial = tipos_disponibles[0][0]
         tipo = (self.data.get('tipo') if self.is_bound else self.initial.get('tipo')) or 'emergencia'
-        familias_disponibles = [('10-4', dict(FAMILIAS_CLAVES_EMERGENCIA)['10-4'])] if tipo == 'emergencia_vehicular' else (
-            FAMILIAS_CLAVES_EMERGENCIA if tipo == 'emergencia' else []
+        qs_catalogo_claves = CatalogoAdministrable.objects.filter(categoria='clave_emergencia')
+        catalogo_claves = list(qs_catalogo_claves.filter(activo=True).order_by('orden', 'codigo'))
+        if qs_catalogo_claves.exists():
+            familias_catalogo = {}
+            for clave in catalogo_claves:
+                familias_catalogo.setdefault(clave.familia_codigo, clave.familia_nombre or f'Familia {clave.familia_codigo}')
+            familias_base = list(familias_catalogo.items())
+            if self.instance.pk and self.instance.codigo:
+                actual_inactivo = CatalogoAdministrable.objects.filter(categoria='clave_emergencia', codigo=self.instance.codigo).first()
+                if actual_inactivo and actual_inactivo.familia_codigo not in familias_catalogo:
+                    familias_base.append((actual_inactivo.familia_codigo, actual_inactivo.familia_nombre or f'Familia {actual_inactivo.familia_codigo}'))
+            familias_base = [(code, label) for code, label in familias_base if code]
+        else:
+            familias_base = FAMILIAS_CLAVES_EMERGENCIA
+        familias_disponibles = [('10-4', dict(familias_base).get('10-4', '10-4'))] if tipo == 'emergencia_vehicular' else (
+            familias_base if tipo == 'emergencia' else []
         )
         self.fields['familia_codigo'].choices = [('', 'Seleccionar familia')] + familias_disponibles
         familia = (self.data.get('familia_codigo') if self.is_bound else self.initial.get('familia_codigo')) or ''
@@ -280,9 +295,15 @@ class RegistroOperativoForm(forms.ModelForm):
             familia = '10-4'
             self.fields['familia_codigo'].initial = familia
         if tipo in TIPOS_EMERGENCIA:
-            codigos = list(CLAVES_POR_FAMILIA.get(familia, []))
+            codigos = (
+                [(clave.codigo, f'{clave.codigo} — {clave.nombre}') for clave in catalogo_claves if clave.familia_codigo == familia]
+                if qs_catalogo_claves.exists() else list(CLAVES_POR_FAMILIA.get(familia, []))
+            )
             if tipo == 'emergencia_vehicular':
-                codigos = list(CLAVES_POR_FAMILIA['10-4'])
+                codigos = (
+                    [(clave.codigo, f'{clave.codigo} — {clave.nombre}') for clave in catalogo_claves if clave.familia_codigo == '10-4']
+                    if qs_catalogo_claves.exists() else list(CLAVES_POR_FAMILIA['10-4'])
+                )
         else:
             codigos = list(self.CODIGOS.get(tipo, []))
         codigo_actual = getattr(self.instance, 'codigo', '')
@@ -429,7 +450,7 @@ class RegistroOperativoForm(forms.ModelForm):
 
         if tipo in TIPOS_EMERGENCIA:
             familia = data.get('familia_codigo')
-            codigos_familia = {codigo for codigo, _label in CLAVES_POR_FAMILIA.get(familia, [])}
+            codigos_familia = {codigo for codigo, _label in self.fields['codigo'].choices if codigo}
             if not familia:
                 self.add_error('familia_codigo', 'Selecciona la familia de la clave.')
             if data.get('codigo') and data['codigo'] not in codigos_familia:
@@ -761,13 +782,26 @@ def registro_operativo_view(request):
         {'id': voluntario.pk, 'nombre': voluntario.nombre_operativo}
         for voluntario in form.fields['asistentes'].queryset
     ]
+    qs_claves_catalogo = CatalogoAdministrable.objects.filter(categoria='clave_emergencia')
+    claves_catalogo = list(qs_claves_catalogo.filter(activo=True).order_by('orden', 'codigo'))
+    claves_por_familia_contexto = dict(CLAVES_POR_FAMILIA)
+    familias_contexto = list(FAMILIAS_CLAVES_EMERGENCIA)
+    if qs_claves_catalogo.exists():
+        agrupadas = {}
+        for clave in claves_catalogo:
+            agrupadas.setdefault(clave.familia_codigo, []).append((clave.codigo, f'{clave.codigo} — {clave.nombre}'))
+        claves_por_familia_contexto = agrupadas
+        familias_contexto = list(dict.fromkeys(
+            (clave.familia_codigo, clave.familia_nombre or f'Familia {clave.familia_codigo}')
+            for clave in claves_catalogo if clave.familia_codigo
+        ))
     return render(request, 'usuarios/registro_operativo.html', {
         'form': form,
         'registros': registros,
         'rondas_checklist': RONDAS_CHECKLIST,
         'codigos_por_tipo': RegistroOperativoForm.CODIGOS,
-        'claves_por_familia': CLAVES_POR_FAMILIA,
-        'familias_claves': FAMILIAS_CLAVES_EMERGENCIA,
+        'claves_por_familia': claves_por_familia_contexto,
+        'familias_claves': familias_contexto,
         'puede_registrar_emergencias': puede_registrar_emergencias,
         'puede_registrar_salidas': puede_registrar_salidas,
         'unidades_iniciales': unidades_iniciales,

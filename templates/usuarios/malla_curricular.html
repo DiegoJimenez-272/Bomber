@@ -54,9 +54,9 @@
                 </header>
                 <div class="malla-ramos" data-pagination-list data-pagination-label="ramos">
                     {% for ramo in nivel.ramos %}
-                    <article class="malla-ramo{% if not puede_editar_malla and not ramo.usuario_inscrito %} malla-ramo-no-cursando{% endif %}" data-pagination-item {% if not puede_editar_malla and not ramo.usuario_inscrito %}title="No estás cursando este ramo"{% endif %}>
+                    <article class="malla-ramo{% if not puede_editar_malla and not ramo.usuario_inscrito %} malla-ramo-no-cursando{% endif %}{% if not ramo.activo %} malla-ramo-inactivo{% endif %}" data-pagination-item {% if not puede_editar_malla and not ramo.usuario_inscrito %}title="No estás cursando este ramo"{% endif %}>
                         <div class="d-flex justify-content-between align-items-start gap-2">
-                            <h3>{{ ramo.nombre }}{% if not puede_editar_malla and ramo.usuario_inscrito %} <span class="badge rounded-pill text-bg-success malla-cursando-badge">Cursando</span>{% endif %}</h3>
+                            <h3>{{ ramo.nombre }}{% if not puede_editar_malla and ramo.usuario_inscrito %} <span class="badge rounded-pill text-bg-success malla-cursando-badge">Cursando</span>{% endif %}{% if not ramo.activo %} <span class="badge text-bg-secondary">Desactivado</span>{% endif %}</h3>
                             {% if ramo.aula_virtual %}<span class="malla-virtual" title="Incluye aula virtual"><i class="bi bi-globe2"></i></span>{% endif %}
                         </div>
                         <details class="malla-inscritos">
@@ -73,7 +73,7 @@
                         </details>
                         {% if puede_editar_malla %}<button type="button" class="btn btn-sm btn-outline-danger mt-3"
                                 data-bs-toggle="modal" data-bs-target="#asignarRamoModal"
-                                data-ramo-id="{{ ramo.id }}" data-ramo-nombre="{{ ramo.nombre }}"
+                                data-ramo-id="{{ ramo.id }}" data-ramo-nombre="{{ ramo.nombre }}" {% if not ramo.activo %}disabled title="El curso está desactivado"{% endif %}
                                 data-usuarios-actuales="{{ ramo.usuarios_actuales_json }}">
                             <i class="bi bi-person-plus-fill me-1"></i>Asignar voluntarios
                         </button>{% endif %}
@@ -98,13 +98,13 @@
             <div class="row g-3 p-3" data-pagination-list data-pagination-label="cursos complementarios">
                 {% for ramo in nivel.ramos %}
                 <div class="col-12 col-md-6 col-xl-4" data-pagination-item>
-                    <article class="malla-ramo malla-ramo-complementario h-100{% if not puede_editar_malla and not ramo.usuario_inscrito %} malla-ramo-no-cursando{% endif %}" {% if not puede_editar_malla and not ramo.usuario_inscrito %}title="No estás cursando este ramo"{% endif %}>
-                        <div class="d-flex justify-content-between align-items-start gap-2"><h3>{{ ramo.nombre }}{% if not puede_editar_malla and ramo.usuario_inscrito %} <span class="badge rounded-pill text-bg-success malla-cursando-badge">Cursando</span>{% endif %}</h3><i class="bi bi-globe2 malla-virtual" title="Incluye aula virtual"></i></div>
+                    <article class="malla-ramo malla-ramo-complementario h-100{% if not puede_editar_malla and not ramo.usuario_inscrito %} malla-ramo-no-cursando{% endif %}{% if not ramo.activo %} malla-ramo-inactivo{% endif %}" {% if not puede_editar_malla and not ramo.usuario_inscrito %}title="No estás cursando este ramo"{% endif %}>
+                        <div class="d-flex justify-content-between align-items-start gap-2"><h3>{{ ramo.nombre }}{% if not puede_editar_malla and ramo.usuario_inscrito %} <span class="badge rounded-pill text-bg-success malla-cursando-badge">Cursando</span>{% endif %}{% if not ramo.activo %} <span class="badge text-bg-secondary">Desactivado</span>{% endif %}</h3><i class="bi bi-globe2 malla-virtual" title="Incluye aula virtual"></i></div>
                         <details class="malla-inscritos">
                             <summary><i class="bi bi-people me-1"></i>{{ ramo.usuarios_actuales|length }} cursando</summary>
                             {% if ramo.usuarios_actuales %}<ul>{% for usuario in ramo.usuarios_actuales %}<li><span>{{ usuario.nombre_operativo }}</span><small>{{ usuario.compania.nombre|default:"Sin compañía" }}</small></li>{% endfor %}</ul>{% else %}<p class="text-muted small mb-0 mt-2">Todavía no hay voluntarios asignados.</p>{% endif %}
                         </details>
-                        {% if puede_editar_malla %}<button type="button" class="btn btn-sm btn-outline-danger mt-3" data-bs-toggle="modal" data-bs-target="#asignarRamoModal" data-ramo-id="{{ ramo.id }}" data-ramo-nombre="{{ ramo.nombre }}" data-usuarios-actuales="{{ ramo.usuarios_actuales_json }}"><i class="bi bi-person-plus-fill me-1"></i>Asignar voluntarios</button>{% endif %}
+                        {% if puede_editar_malla %}<button type="button" class="btn btn-sm btn-outline-danger mt-3" data-bs-toggle="modal" data-bs-target="#asignarRamoModal" data-ramo-id="{{ ramo.id }}" data-ramo-nombre="{{ ramo.nombre }}" data-usuarios-actuales="{{ ramo.usuarios_actuales_json }}" {% if not ramo.activo %}disabled title="El curso está desactivado"{% endif %}><i class="bi bi-person-plus-fill me-1"></i>Asignar voluntarios</button>{% endif %}
                     </article>
                 </div>
                 {% empty %}<div class="col-12"><p class="text-muted small mb-0">No hay cursos complementarios configurados.</p></div>{% endfor %}

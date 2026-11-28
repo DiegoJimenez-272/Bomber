@@ -5,7 +5,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Sum, Case, When, DecimalField, F, Q
 from django.utils import timezone
-from .models import Usuario, Compania, Rol, EspecialidadVoluntario, Proyecto, Documento, Carpeta, SalidaTerreno, SalidaTerrenoUnidad, Emergencia, EmergenciaUnidad, Capacitacion, CursoMalla, FacilitadorCapacitacion, Mantenimiento, Inventario, CajaChica, Aviso, PasswordResetCode, Vehiculo, RondaVehiculo, LicenciaMedica
+from .models import CatalogoAdministrable, Usuario, Compania, Rol, EspecialidadVoluntario, Proyecto, Documento, Carpeta, SalidaTerreno, SalidaTerrenoUnidad, Emergencia, EmergenciaUnidad, Capacitacion, CursoMalla, FacilitadorCapacitacion, Mantenimiento, Inventario, CajaChica, Aviso, PasswordResetCode, Vehiculo, RondaVehiculo, LicenciaMedica
 from .validators import validar_rut_chileno, formatear_rut, validar_extension_imagen, validar_extension_archivo
 from .inventory_permissions import puede_gestionar_inventario_global
 
@@ -733,10 +733,18 @@ class EmergenciaForm(forms.ModelForm):
         user = kwargs.pop('user', None)
         super().__init__(*args, **kwargs)
         tipo_actual = self.instance.tipo if self.instance.pk else None
+        qs_tipos_catalogo = CatalogoAdministrable.objects.filter(categoria='tipo_emergencia')
+        opciones_catalogo = list(qs_tipos_catalogo.filter(activo=True).order_by('orden', 'codigo').values_list('codigo', 'nombre'))
         self.fields['tipo'].choices = [
             choice for choice in Emergencia.TIPO_EMERGENCIA_CHOICES
             if choice[0] not in self.CODIGOS_HISTORICOS or choice[0] == tipo_actual
         ]
+        if qs_tipos_catalogo.exists():
+            self.fields['tipo'].choices = [choice for choice in opciones_catalogo if choice[0] not in self.CODIGOS_HISTORICOS or choice[0] == tipo_actual]
+            if tipo_actual and all(code != tipo_actual for code, _ in self.fields['tipo'].choices):
+                self.fields['tipo'].choices = list(self.fields['tipo'].choices) + [(tipo_actual, self.instance.get_tipo_display())]
+            elif not self.instance.pk and any(code == 'otro' for code, _ in self.fields['tipo'].choices):
+                self.initial['tipo'] = 'otro'
         unidades = Vehiculo.objects.select_related('compania').order_by('compania__nombre', 'nombre')
         self.fields['unidades'].queryset = unidades
         self.fields['unidades'].label_from_instance = lambda unidad: f"{unidad.nombre} — {unidad.compania.nombre}"
@@ -900,11 +908,25 @@ class CapacitacionForm(forms.ModelForm):
         self.fields['fecha_fin'].required = False
         self.fields['cupos'].required = False
         self.fields['nombre'].required = False
-        self.fields['curso_malla'].queryset = CursoMalla.objects.all().order_by('nivel', 'orden', 'nombre')
+        cursos_malla = CursoMalla.objects.filter(activo=True)
+        if self.instance.pk and self.instance.curso_malla_id:
+            cursos_malla = CursoMalla.objects.filter(Q(activo=True) | Q(pk=self.instance.curso_malla_id))
+        self.fields['curso_malla'].queryset = cursos_malla.order_by('nivel', 'orden', 'nombre')
         self.fields['curso_malla'].required = False
         self.fields['curso_malla'].empty_label = 'No vincular a un curso oficial'
         self.fields['clave_citacion_curso'].required = False
-        self.fields['clave_citacion_curso'].choices = [('', 'Seleccionar citación o curso')] + Capacitacion.CLAVES_CITACION_CURSO
+        qs_claves_citacion = CatalogoAdministrable.objects.filter(categoria='clave_citacion')
+        claves_citacion = list(qs_claves_citacion.filter(activo=True).order_by('orden', 'codigo').values_list('codigo', 'nombre'))
+        self.fields['clave_citacion_curso'].choices = [('', 'Seleccionar citación o curso')] + (claves_citacion if qs_claves_citacion.exists() else Capacitacion.CLAVES_CITACION_CURSO)
+        if self.instance.pk and self.instance.clave_citacion_curso and all(code != self.instance.clave_citacion_curso for code, _ in self.fields['clave_citacion_curso'].choices):
+            self.fields['clave_citacion_curso'].choices = list(self.fields['clave_citacion_curso'].choices) + [(self.instance.clave_citacion_curso, f'{self.instance.clave_citacion_curso} (histórica)')]
+        qs_tipos_actividad = CatalogoAdministrable.objects.filter(categoria='tipo_actividad')
+        tipos_actividad = list(qs_tipos_actividad.filter(activo=True).order_by('orden', 'codigo').values_list('codigo', 'nombre'))
+        if qs_tipos_actividad.exists():
+            self.fields['tipo_actividad'].choices = tipos_actividad
+            tipo_actual = getattr(self.instance, 'tipo_actividad', '') if self.instance.pk else ''
+            if tipo_actual and all(code != tipo_actual for code, _ in tipos_actividad):
+                self.fields['tipo_actividad'].choices = tipos_actividad + [(tipo_actual, f'{tipo_actual} (histórico)')]
         facilitadores = FacilitadorCapacitacion.objects.filter(activo=True)
         if self.instance.pk and self.instance.facilitador_id:
             facilitadores = FacilitadorCapacitacion.objects.filter(Q(activo=True) | Q(pk=self.instance.facilitador_id)).distinct()
