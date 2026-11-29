@@ -838,6 +838,11 @@
                                 <div class="form-check form-switch mb-0 fs-5 edit-toggle" title="Permite crear y eliminar avisos">{{ rol_form.editar_avisos }}</div>
                             </div>
                         </div>
+                        <div class="row g-0 py-2 align-items-center permission-row">
+                            <div class="col-6 px-3"><i class="bi bi-truck-front-fill text-secondary me-2"></i> <strong>Novedades</strong></div>
+                            <div class="col-3 d-flex justify-content-center"><div class="form-check form-switch mb-0 fs-5 view-toggle" title="Permite ver licencias médicas y estado de los carros">{{ rol_form.ver_novedades }}</div></div>
+                            <div class="col-3 d-flex justify-content-center"><div class="form-check form-switch mb-0 fs-5 edit-toggle" title="Permite registrar o eliminar licencias médicas">{{ rol_form.editar_novedades }}</div></div>
+                        </div>
                     </div>
                 </div>
                 <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button><button type="submit" class="btn btn-danger">Crear Rol</button></div>
@@ -1030,6 +1035,11 @@
                             <div class="col-3 d-flex justify-content-center">
                                 <div class="form-check form-switch mb-0 fs-5 edit-toggle"><input type="checkbox" class="form-check-input mt-0" name="editar_avisos" {% if rol.editar_avisos %}checked{% endif %}></div>
                             </div>
+                        </div>
+                        <div class="row g-0 py-2 align-items-center permission-row">
+                            <div class="col-6 px-3"><i class="bi bi-truck-front-fill text-secondary me-2"></i> <strong>Novedades</strong></div>
+                            <div class="col-3 d-flex justify-content-center"><div class="form-check form-switch mb-0 fs-5 view-toggle" title="Permite ver licencias médicas y estado de los carros"><input type="checkbox" class="form-check-input mt-0" name="ver_novedades" {% if rol.ver_novedades %}checked{% endif %}></div></div>
+                            <div class="col-3 d-flex justify-content-center"><div class="form-check form-switch mb-0 fs-5 edit-toggle" title="Permite registrar o eliminar licencias médicas"><input type="checkbox" class="form-check-input mt-0" name="editar_novedades" {% if rol.editar_novedades %}checked{% endif %}></div></div>
                         </div>
                     </div>
                     </div>
