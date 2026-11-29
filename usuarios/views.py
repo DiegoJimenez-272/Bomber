@@ -4647,18 +4647,23 @@ def perfil_view(request):
 
     capacitaciones_asistidas = user.capacitaciones_asistidas.all()
     reuniones_asistidas = capacitaciones_asistidas.filter(tipo_actividad='Reunión').order_by('-fecha_inicio')
-    salidas_participadas = SalidaTerreno.objects.filter(
-        Q(asistencias_unidades__asistentes=user) | Q(personal_a_cargo=user)
-    ).select_related('personal_a_cargo').prefetch_related(
-        'unidades', 'asistencias_unidades__unidad'
-    ).distinct().order_by('-fecha_hora_salida')
-    emergencias_participadas = Emergencia.objects.filter(
-        Q(asistentes=user) |
-        Q(unidades_asistencia__asistentes=user) |
-        Q(oficial_a_cargo=user)
-    ).select_related('oficial_a_cargo').prefetch_related(
-        'unidades_asistencia__unidad'
-    ).distinct().order_by('-fecha_hora_alarma')
+    if user.es_programador:
+        salidas_participadas = SalidaTerreno.objects.none()
+        emergencias_participadas = Emergencia.objects.none()
+        reuniones_asistidas = capacitaciones_asistidas.none()
+    else:
+        salidas_participadas = SalidaTerreno.objects.filter(
+            Q(asistencias_unidades__asistentes=user) | Q(personal_a_cargo=user)
+        ).select_related('personal_a_cargo').prefetch_related(
+            'unidades', 'asistencias_unidades__unidad'
+        ).distinct().order_by('-fecha_hora_salida')
+        emergencias_participadas = Emergencia.objects.filter(
+            Q(asistentes=user) |
+            Q(unidades_asistencia__asistentes=user) |
+            Q(oficial_a_cargo=user)
+        ).select_related('oficial_a_cargo').prefetch_related(
+            'unidades_asistencia__unidad'
+        ).distinct().order_by('-fecha_hora_alarma')
     equipos_asignados = user.inventario_asignado.all()
     
     context = {

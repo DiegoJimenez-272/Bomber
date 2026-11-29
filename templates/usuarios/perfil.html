@@ -257,7 +257,7 @@
                         <li class="nav-item" role="presentation"><button class="btn btn-outline-danger active" id="edit-profile-tab" data-bs-toggle="tab" data-bs-target="#edit-profile" type="button" role="tab" aria-controls="edit-profile" aria-selected="true"><i class="bi bi-pencil-square me-1"></i>Editar Perfil</button></li>
                         
                         <li class="nav-item" role="presentation"><button class="btn btn-outline-danger" id="capacitaciones-tab" data-bs-toggle="tab" data-bs-target="#capacitaciones" type="button" role="tab" aria-controls="capacitaciones" aria-selected="false"><i class="bi bi-mortarboard-fill me-1"></i>Capacitaciones</button></li>
-                        <li class="nav-item" role="presentation"><button class="btn btn-outline-danger" id="participaciones-tab" data-bs-toggle="tab" data-bs-target="#participaciones" type="button" role="tab" aria-controls="participaciones" aria-selected="false"><i class="bi bi-calendar2-check me-1"></i>Mis participaciones</button></li>
+                        {% if not user.es_programador %}<li class="nav-item" role="presentation"><button class="btn btn-outline-danger" id="participaciones-tab" data-bs-toggle="tab" data-bs-target="#participaciones" type="button" role="tab" aria-controls="participaciones" aria-selected="false"><i class="bi bi-calendar2-check me-1"></i>Mis participaciones</button></li>{% endif %}
                         <li class="nav-item" role="presentation"><button class="btn btn-outline-danger" id="equipamiento-tab" data-bs-toggle="tab" data-bs-target="#equipamiento" type="button" role="tab" aria-controls="equipamiento" aria-selected="false"><i class="bi bi-box-seam-fill me-1"></i>Mi Equipamiento</button></li>
                     </ul>
                 </div>
@@ -332,6 +332,7 @@
                     </div>
 
                     <!-- Pestaña de salidas, emergencias y reuniones asociadas al usuario -->
+                    {% if not user.es_programador %}
                     <div class="tab-pane fade" id="participaciones" role="tabpanel" aria-labelledby="participaciones-tab">
                         <div class="d-flex align-items-center justify-content-between mb-4">
                             <div>
@@ -394,6 +395,7 @@
                             </div>
                         </section>
                     </div>
+                    {% endif %}
 
                     <!-- Pestaña Mi Equipamiento -->
                     <div class="tab-pane fade" id="equipamiento" role="tabpanel">
