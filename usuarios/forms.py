@@ -298,11 +298,12 @@ class LicenciaMedicaForm(forms.ModelForm):
 
     class Meta:
         model = LicenciaMedica
-        fields = ['integrante', 'fecha_inicio', 'fecha_termino']
+        fields = ['integrante', 'fecha_inicio', 'fecha_termino', 'archivo']
         widgets = {
             'integrante': forms.Select(attrs={'class': 'form-select'}),
             'fecha_inicio': forms.DateInput(attrs={'class': 'form-control', 'type': 'date'}),
             'fecha_termino': forms.DateInput(attrs={'class': 'form-control', 'type': 'date'}),
+            'archivo': forms.FileInput(attrs={'class': 'form-control', 'accept': '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.png,.jpg,.jpeg,.txt,.csv,.zip,.rar'}),
         }
 
     def clean(self):

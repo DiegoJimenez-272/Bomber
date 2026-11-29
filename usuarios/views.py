@@ -19,7 +19,7 @@ import random
 import secrets
 from io import BytesIO
 from django.core.files.base import ContentFile
-from django.http import HttpResponse, JsonResponse
+from django.http import FileResponse, HttpResponse, JsonResponse
 from django.views.decorators.http import require_POST
 from django.core.mail import EmailMultiAlternatives, send_mail
 from django.conf import settings
@@ -514,7 +514,7 @@ def novedades_view(request):
             vehiculos = vehiculos.none()
             licencias = licencias.none()
 
-    form = LicenciaMedicaForm(request.POST or None)
+    form = LicenciaMedicaForm(request.POST or None, request.FILES or None)
     form.fields['integrante'].queryset = integrantes
     if request.method == 'POST':
         if not puede_editar:
@@ -522,7 +522,10 @@ def novedades_view(request):
             return redirect('novedades')
         if request.POST.get('accion') == 'eliminar':
             licencia = get_object_or_404(licencias, pk=request.POST.get('licencia_id'))
+            archivo = licencia.archivo
             licencia.delete()
+            if archivo:
+                archivo.delete(save=False)
             messages.success(request, 'Registro de licencia eliminado.')
             return redirect('novedades')
         if form.is_valid():
@@ -541,6 +544,32 @@ def novedades_view(request):
         'vehiculos': vehiculos,
         'hoy': hoy,
     })
+
+
+@login_required
+def licencia_medica_archivo_view(request, licencia_id):
+    rol = getattr(request.user, 'rol', None)
+    puede_ver = request.user.is_superuser or bool(rol and rol.ver_novedades)
+    if not puede_ver:
+        messages.error(request, 'No tienes permiso para acceder a este archivo.')
+        return redirect('dashboard')
+
+    nombre_rol = (getattr(rol, 'nombre', '') or '').strip().casefold()
+    acceso_global = request.user.is_superuser or nombre_rol in {'admin', 'administrador'}
+    licencias = LicenciaMedica.objects.select_related('compania')
+    if not acceso_global:
+        if request.user.compania_id:
+            licencias = licencias.filter(compania_id=request.user.compania_id)
+        else:
+            licencias = licencias.none()
+
+    licencia = get_object_or_404(licencias, pk=licencia_id)
+    if not licencia.archivo or not licencia.archivo.storage.exists(licencia.archivo.name):
+        messages.error(request, 'El archivo adjunto no está disponible.')
+        return redirect('novedades')
+
+    nombre_archivo = licencia.archivo.name.rsplit('/', 1)[-1]
+    return FileResponse(licencia.archivo.open('rb'), as_attachment=True, filename=nombre_archivo)
 
 @login_required
 def dashboard_summary_view(request):

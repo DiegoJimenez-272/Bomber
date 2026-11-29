@@ -736,6 +736,13 @@ class LicenciaMedica(models.Model):
     compania = models.ForeignKey(Compania, on_delete=models.CASCADE, related_name='licencias_medicas')
     fecha_inicio = models.DateField(verbose_name='Fecha de inicio')
     fecha_termino = models.DateField(verbose_name='Fecha de término')
+    archivo = models.FileField(
+        upload_to=SecureFilePath('novedades/licencias_medicas/'),
+        null=True,
+        blank=True,
+        validators=[validar_extension_archivo],
+        verbose_name='Documento adjunto',
+    )
     registrado_por = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,

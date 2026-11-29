@@ -27,11 +27,12 @@
             <div class="card-header bg-danger text-white fw-semibold"><i class="bi bi-heart-pulse-fill me-2"></i>Licencias médicas</div>
             <div class="card-body">
                 {% if puede_editar_novedades %}
-                <form method="post" class="row g-3 mb-4 pb-4 border-bottom">
+                <form method="post" enctype="multipart/form-data" class="row g-3 mb-4 pb-4 border-bottom">
                     {% csrf_token %}
                     <div class="col-12"><label class="form-label" for="{{ form.integrante.id_for_label }}">Integrante</label><div class="licencia-integrante-wrap">{{ form.integrante }}<div class="licencia-integrante-sugerencias" id="integrantesLicenciaSugerencias" role="listbox" hidden></div><div id="integrantesLicenciaFuente" hidden>{% for integrante in form.fields.integrante.queryset %}<span data-nombre="{{ integrante.get_full_name }}" data-clave="{{ integrante.clave_radial }}" data-display="{{ integrante.nombre_operativo }}" data-compania="{{ integrante.compania.nombre }}"></span>{% endfor %}</div></div>{{ form.integrante.errors }}</div>
                     <div class="col-6"><label class="form-label" for="{{ form.fecha_inicio.id_for_label }}">Desde</label>{{ form.fecha_inicio }}{{ form.fecha_inicio.errors }}</div>
                     <div class="col-6"><label class="form-label" for="{{ form.fecha_termino.id_for_label }}">Hasta</label>{{ form.fecha_termino }}{{ form.fecha_termino.errors }}</div>
+                    <div class="col-12"><label class="form-label" for="{{ form.archivo.id_for_label }}">Archivo adjunto (opcional)</label>{{ form.archivo }}<div class="form-text">PDF, Word, Excel o imagen; máximo 10 MB.</div>{{ form.archivo.errors }}</div>
                     <div class="col-12"><button class="btn btn-danger" type="submit"><i class="bi bi-plus-lg me-1"></i>Registrar licencia</button></div>
                 </form>
                 {% endif %}
@@ -40,7 +41,7 @@
                     <tbody>
                         {% for licencia in licencias %}
                         <tr>
-                            <td>{{ licencia.integrante.nombre_operativo }}</td><td>{{ licencia.compania.nombre }}</td>
+                            <td>{{ licencia.integrante.nombre_operativo }}{% if licencia.archivo %}<a class="btn btn-sm btn-outline-danger ms-2" href="{% url 'licencia_medica_archivo' licencia.id %}"><i class="bi bi-paperclip me-1"></i>Ver archivo</a>{% endif %}</td><td>{{ licencia.compania.nombre }}</td>
                             <td>{{ licencia.fecha_inicio|date:'d/m/Y' }} — {{ licencia.fecha_termino|date:'d/m/Y' }}</td>
                             <td>{% if licencia.fecha_inicio <= hoy and licencia.fecha_termino >= hoy %}<span class="badge bg-danger">Activa</span>{% elif licencia.fecha_inicio > hoy %}<span class="badge bg-info text-dark">Próxima</span>{% else %}<span class="badge bg-secondary">Finalizada</span>{% endif %}</td>
                             {% if puede_editar_novedades %}<td><form method="post" onsubmit="return confirm('¿Eliminar este registro de licencia?');">{% csrf_token %}<input type="hidden" name="accion" value="eliminar"><input type="hidden" name="licencia_id" value="{{ licencia.id }}"><button class="btn btn-sm btn-outline-danger" type="submit" aria-label="Eliminar licencia"><i class="bi bi-trash"></i></button></form></td>{% endif %}

@@ -19,6 +19,7 @@ urlpatterns = [
     # Dashboard
     path('dashboard/', views.dashboard_view, name='dashboard'),
     path('novedades/', views.novedades_view, name='novedades'),
+    path('novedades/licencias/<int:licencia_id>/archivo/', views.licencia_medica_archivo_view, name='licencia_medica_archivo'),
     path('dashboard/summary/', views.dashboard_summary_view, name='dashboard_summary'),
     path('dashboard/estadisticas-operativas/', views.estadisticas_operativas_view, name='estadisticas_operativas'),
     path('dashboard/estadisticas-operativas/exportar-excel/', views.exportar_estadisticas_operativas_excel, name='exportar_estadisticas_operativas_excel'),
