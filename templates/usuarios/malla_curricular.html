@@ -8,7 +8,7 @@
         <div>
             <div class="text-danger fw-bold small text-uppercase mb-1">Formación bomberil</div>
             <h1 class="h2 mb-1">Malla Curricular</h1>
-            <p class="text-muted mb-0">Organiza y consulta qué ramos está cursando cada voluntario.</p>
+            <p class="text-muted mb-0">Organiza y consulta los ramos cursados por cada voluntario.</p>
         </div>
         <a class="btn btn-outline-danger" href="{% url 'capacitaciones' %}"><i class="bi bi-arrow-left me-1"></i>Cursos y Capacitaciones</a>
     </header>
@@ -54,13 +54,13 @@
                 </header>
                 <div class="malla-ramos" data-pagination-list data-pagination-label="ramos">
                     {% for ramo in nivel.ramos %}
-                    <article class="malla-ramo{% if not puede_editar_malla and not ramo.usuario_inscrito %} malla-ramo-no-cursando{% endif %}{% if not ramo.activo %} malla-ramo-inactivo{% endif %}" data-pagination-item {% if not puede_editar_malla and not ramo.usuario_inscrito %}title="No estás cursando este ramo"{% endif %}>
+                    <article class="malla-ramo{% if not puede_editar_malla and not ramo.usuario_inscrito %} malla-ramo-no-cursando{% endif %}{% if not ramo.activo %} malla-ramo-inactivo{% endif %}" data-pagination-item {% if not puede_editar_malla and not ramo.usuario_inscrito %}title="No has cursado este ramo"{% endif %}>
                         <div class="d-flex justify-content-between align-items-start gap-2">
-                            <h3>{{ ramo.nombre }}{% if not puede_editar_malla and ramo.usuario_inscrito %} <span class="badge rounded-pill text-bg-success malla-cursando-badge">Cursando</span>{% endif %}{% if not ramo.activo %} <span class="badge text-bg-secondary">Desactivado</span>{% endif %}</h3>
+                            <h3>{{ ramo.nombre }}{% if not puede_editar_malla and ramo.usuario_inscrito %} <span class="badge rounded-pill text-bg-success malla-cursando-badge">Cursado</span>{% endif %}{% if not ramo.activo %} <span class="badge text-bg-secondary">Desactivado</span>{% endif %}</h3>
                             {% if ramo.aula_virtual %}<span class="malla-virtual" title="Incluye aula virtual"><i class="bi bi-globe2"></i></span>{% endif %}
                         </div>
                         <details class="malla-inscritos">
-                            <summary><i class="bi bi-people me-1"></i>{{ ramo.usuarios_actuales|length }} cursando</summary>
+                            <summary><i class="bi bi-people me-1"></i>{{ ramo.usuarios_actuales|length }} personas lo han cursado</summary>
                             {% if ramo.usuarios_actuales %}
                             <ul>
                                 {% for usuario in ramo.usuarios_actuales %}
@@ -98,10 +98,10 @@
             <div class="row g-3 p-3" data-pagination-list data-pagination-label="cursos complementarios">
                 {% for ramo in nivel.ramos %}
                 <div class="col-12 col-md-6 col-xl-4" data-pagination-item>
-                    <article class="malla-ramo malla-ramo-complementario h-100{% if not puede_editar_malla and not ramo.usuario_inscrito %} malla-ramo-no-cursando{% endif %}{% if not ramo.activo %} malla-ramo-inactivo{% endif %}" {% if not puede_editar_malla and not ramo.usuario_inscrito %}title="No estás cursando este ramo"{% endif %}>
-                        <div class="d-flex justify-content-between align-items-start gap-2"><h3>{{ ramo.nombre }}{% if not puede_editar_malla and ramo.usuario_inscrito %} <span class="badge rounded-pill text-bg-success malla-cursando-badge">Cursando</span>{% endif %}{% if not ramo.activo %} <span class="badge text-bg-secondary">Desactivado</span>{% endif %}</h3><i class="bi bi-globe2 malla-virtual" title="Incluye aula virtual"></i></div>
+                    <article class="malla-ramo malla-ramo-complementario h-100{% if not puede_editar_malla and not ramo.usuario_inscrito %} malla-ramo-no-cursando{% endif %}{% if not ramo.activo %} malla-ramo-inactivo{% endif %}" {% if not puede_editar_malla and not ramo.usuario_inscrito %}title="No has cursado este ramo"{% endif %}>
+                        <div class="d-flex justify-content-between align-items-start gap-2"><h3>{{ ramo.nombre }}{% if not puede_editar_malla and ramo.usuario_inscrito %} <span class="badge rounded-pill text-bg-success malla-cursando-badge">Cursado</span>{% endif %}{% if not ramo.activo %} <span class="badge text-bg-secondary">Desactivado</span>{% endif %}</h3><i class="bi bi-globe2 malla-virtual" title="Incluye aula virtual"></i></div>
                         <details class="malla-inscritos">
-                            <summary><i class="bi bi-people me-1"></i>{{ ramo.usuarios_actuales|length }} cursando</summary>
+                            <summary><i class="bi bi-people me-1"></i>{{ ramo.usuarios_actuales|length }} personas lo han cursado</summary>
                             {% if ramo.usuarios_actuales %}<ul>{% for usuario in ramo.usuarios_actuales %}<li><span>{{ usuario.nombre_operativo }}</span><small>{{ usuario.compania.nombre|default:"Sin compañía" }}</small></li>{% endfor %}</ul>{% else %}<p class="text-muted small mb-0 mt-2">Todavía no hay voluntarios asignados.</p>{% endif %}
                         </details>
                         {% if puede_editar_malla %}<button type="button" class="btn btn-sm btn-outline-danger mt-3" data-bs-toggle="modal" data-bs-target="#asignarRamoModal" data-ramo-id="{{ ramo.id }}" data-ramo-nombre="{{ ramo.nombre }}" data-usuarios-actuales="{{ ramo.usuarios_actuales_json }}" {% if not ramo.activo %}disabled title="El curso está desactivado"{% endif %}><i class="bi bi-person-plus-fill me-1"></i>Asignar voluntarios</button>{% endif %}
@@ -139,7 +139,7 @@
                         </div>
                     </fieldset>
                     <div id="mallaUsuariosLista" class="malla-usuarios-lista" aria-live="polite"></div>
-                    <small class="text-muted d-block mt-2">Marca a quienes están cursando este ramo. Puedes seleccionar más de un voluntario.</small>
+                    <small class="text-muted d-block mt-2">Marca a quienes han cursado este ramo. Puedes seleccionar más de un voluntario.</small>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
