@@ -413,7 +413,7 @@ def dashboard_view(request):
     
     modules = [
         {'id': 'dashboard_summary', 'url_name': 'dashboard_summary', 'icon': 'bi-bar-chart-line-fill', 'title': 'Ver Resumen General', 'desc': 'Visualiza KPIs, gráficos y actividad reciente del sistema.'},
-        {'id': 'novedades', 'url_name': 'novedades', 'icon': 'bi-megaphone-fill', 'title': 'Novedades', 'desc': 'Licencias médicas activas y estado operativo de los carros.'},
+        {'id': 'novedades', 'url_name': 'novedades', 'icon': 'bi-megaphone-fill', 'title': 'Novedades', 'desc': 'Gestión y consulta de licencias médicas.'},
         {'id': 'documentos', 'url_name': 'documentos', 'icon': 'bi-file-earmark-text-fill', 'title': 'Documentos', 'desc': 'Gestión de documentos e informes'},
         {'id': 'inventario', 'url_name': 'inventario', 'icon': 'bi-box-seam-fill', 'title': 'Inventario', 'desc': 'Control de equipos y herramientas'},
         {'id': 'emergencias', 'url_name': 'emergencias', 'icon': 'bi-exclamation-octagon-fill', 'title': 'Emergencias', 'desc': 'Gestión de emergencias y salidas a terreno'},
@@ -502,16 +502,13 @@ def novedades_view(request):
     nombre_rol = (getattr(rol, 'nombre', '') or '').strip().casefold()
     acceso_global = request.user.is_superuser or nombre_rol in {'admin', 'administrador'}
     integrantes = Usuario.objects.miembros_activos().select_related('compania').order_by('compania__nombre', 'apellido', 'nombre')
-    vehiculos = Vehiculo.objects.select_related('compania').order_by('compania__nombre', 'nombre')
     licencias = LicenciaMedica.objects.select_related('integrante', 'compania', 'registrado_por')
     if not acceso_global:
         if request.user.compania_id:
             integrantes = integrantes.filter(compania_id=request.user.compania_id)
-            vehiculos = vehiculos.filter(compania_id=request.user.compania_id)
             licencias = licencias.filter(compania_id=request.user.compania_id)
         else:
             integrantes = integrantes.none()
-            vehiculos = vehiculos.none()
             licencias = licencias.none()
 
     form = LicenciaMedicaForm(request.POST or None, request.FILES or None)
@@ -541,7 +538,6 @@ def novedades_view(request):
         'form': form,
         'puede_editar_novedades': puede_editar,
         'licencias': licencias.order_by('-fecha_inicio'),
-        'vehiculos': vehiculos,
         'hoy': hoy,
     })
 
@@ -750,6 +746,12 @@ def estadisticas_operativas_view(request):
             compania_id = None
     else:
         compania_id = request.user.compania_id
+
+    vehiculos_estado = Vehiculo.objects.select_related('compania').order_by('compania__nombre', 'nombre')
+    if compania_id:
+        vehiculos_estado = vehiculos_estado.filter(compania_id=compania_id)
+    elif not request.user.is_superuser:
+        vehiculos_estado = vehiculos_estado.none()
 
     inicio = timezone.make_aware(datetime(anio, 1, 1, 0, 0, 0))
     fin = timezone.make_aware(datetime(anio + 1, 1, 1, 0, 0, 0))
@@ -1047,12 +1049,14 @@ def estadisticas_operativas_view(request):
         nombre_compania_metricas = 'Todas las compañías' if request.user.is_superuser else 'Sin compañía'
     contexto = {
         'anio': anio,
+        'vehiculos_estado': vehiculos_estado,
         'anios': anios,
         'companias': companias,
         'compania_id': compania_id,
         'es_admin_metricas': request.user.is_superuser,
         'puede_ver_emergencias': puede_ver_emergencias,
         'puede_ver_salidas': puede_ver_salidas,
+        'puede_ver_estado_carros': puede_ver,
         'puede_ver_rondas': puede_ver_rondas,
         'puede_ver_inventario': puede_ver_inventario,
         'puede_ver_mantenimientos': puede_ver_mantenimientos,

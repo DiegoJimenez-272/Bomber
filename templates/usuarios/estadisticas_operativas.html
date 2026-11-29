@@ -115,9 +115,12 @@
     </div>
     {% endif %}
 
-    {% if puede_ver_salidas or puede_ver_rondas or puede_ver_mantenimientos %}
+    {% if puede_ver_salidas or puede_ver_rondas or puede_ver_mantenimientos or puede_ver_estado_carros %}
     <h2 class="section-title">Unidades, novedades y flota</h2>
     <div class="row g-3 mb-4">
+        {% if puede_ver_estado_carros %}
+        <div class="col-12"><section class="card chart-card"><div class="card-body"><h3 class="h6 fw-bold"><i class="bi bi-truck-front text-danger me-2"></i>Estado actual de los carros</h3><p class="small text-muted">Situación vigente de las unidades{% if compania_id %} de {{ nombre_compania_metricas }}{% endif %}.</p><div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0"><thead><tr><th>Carro</th><th>Compañía</th><th>Estado</th></tr></thead><tbody>{% for vehiculo in vehiculos_estado %}<tr><td>{{ vehiculo.nombre }} <span class="text-muted small">{{ vehiculo.patente }}</span></td><td>{{ vehiculo.compania.nombre|default:'Sin compañía' }}</td><td>{% if vehiculo.estado == 'Disponible' or vehiculo.estado == 'En Servicio' %}<span class="badge bg-success">{{ vehiculo.get_estado_display }}</span>{% elif vehiculo.estado == 'En Taller' %}<span class="badge bg-warning text-dark">{{ vehiculo.get_estado_display }}</span>{% else %}<span class="badge bg-danger">{{ vehiculo.get_estado_display|default:'Sin estado' }}</span>{% endif %}</td></tr>{% empty %}<tr><td colspan="3" class="text-center text-muted py-3">No hay carros para mostrar.</td></tr>{% endfor %}</tbody></table></div></div></section></div>
+        {% endif %}
         {% if puede_ver_salidas %}
         <div class="col-12 col-xl-6"><section class="card chart-card h-100"><div class="card-body"><h3 class="h6 fw-bold">Salidas a terreno por carro</h3><p class="small text-muted">Cuenta cada salida asociada a la unidad; los {{ km_terreno|intcomma }} km corresponden al total de salidas, no se reparten entre carros.</p>
             {% for item in salidas_por_carro %}<div class="bar-row"><span class="bar-label" title="{{ item.label }}">{{ item.label }}</span><div class="bar-track">{% if item.value %}<div class="bar-fill" style="width:{{ item.porcentaje|default:0 }}% !important"></div>{% endif %}</div><span class="bar-value">{{ item.value }}</span></div>{% empty %}<p class="text-muted small mb-0">No hay salidas por carro registradas.</p>{% endfor %}

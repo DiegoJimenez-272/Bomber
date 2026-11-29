@@ -11,16 +11,11 @@
     .licencia-integrante-opcion small { display: block; color: var(--bs-secondary-color); }
 </style>
 <header class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-3 pb-3 mb-4 border-bottom">
-    <div><h1 class="h2 mb-1">Novedades</h1><p class="text-muted mb-0">Licencias médicas y estado operativo de los carros.</p></div>
+    <div><h1 class="h2 mb-1">Novedades</h1><p class="text-muted mb-0">Gestión y consulta de licencias médicas.</p></div>
     <a href="{% url 'dashboard' %}" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i>Volver al inicio</a>
 </header>
 
 {% if messages %}{% for message in messages %}<div class="alert alert-{{ message.tags }} alert-dismissible fade show" role="alert">{{ message }}<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Cerrar"></button></div>{% endfor %}{% endif %}
-
-<div class="d-flex flex-wrap gap-2 mb-4" role="group" aria-label="Secciones de novedades">
-    <button type="button" class="btn btn-danger px-4 py-2" data-novedades-panel="licencias" aria-pressed="true"><i class="bi bi-heart-pulse-fill me-2"></i>Licencias médicas</button>
-    <button type="button" class="btn btn-outline-danger px-4 py-2" data-novedades-panel="carros" aria-pressed="false"><i class="bi bi-truck-front-fill me-2"></i>Estado de los carros</button>
-</div>
 
 <section id="novedadesLicencias" role="tabpanel">
     <div class="card shadow-sm">
@@ -53,22 +48,6 @@
             </div>
     </div>
 </section>
-<section id="novedadesCarros" role="tabpanel" hidden>
-    <div class="card shadow-sm">
-            <div class="card-header bg-danger text-white fw-semibold"><i class="bi bi-truck-front-fill me-2"></i>Estado de los carros</div>
-            <div class="table-responsive"><table class="table table-hover align-middle mb-0">
-                <thead><tr><th>Carro</th><th>Compañía</th><th>Estado</th></tr></thead>
-                <tbody>
-                    {% for vehiculo in vehiculos %}
-                    <tr><td>{{ vehiculo.nombre }} <span class="text-muted small">{{ vehiculo.patente }}</span></td><td>{{ vehiculo.compania.nombre }}</td><td>
-                        {% if vehiculo.estado == 'Disponible' or vehiculo.estado == 'En Servicio' %}<span class="badge bg-success">{{ vehiculo.get_estado_display }}</span>{% elif vehiculo.estado == 'En Taller' %}<span class="badge bg-warning text-dark">{{ vehiculo.get_estado_display }}</span>{% else %}<span class="badge bg-danger">{{ vehiculo.get_estado_display|default:'Sin estado' }}</span>{% endif %}
-                    </td></tr>
-                    {% empty %}<tr><td colspan="3" class="text-center text-muted py-4">No hay carros disponibles para mostrar.</td></tr>{% endfor %}
-                </tbody>
-            </table></div>
-    </div>
-</section>
-
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     const integranteInput = document.querySelector('[data-integrante-autocomplete]');
@@ -127,23 +106,6 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    const botones = document.querySelectorAll('[data-novedades-panel]');
-    const paneles = {
-        licencias: document.getElementById('novedadesLicencias'),
-        carros: document.getElementById('novedadesCarros')
-    };
-    botones.forEach((boton) => boton.addEventListener('click', function () {
-        const seleccionado = boton.dataset.novedadesPanel;
-        Object.entries(paneles).forEach(([nombre, panel]) => {
-            if (panel) panel.hidden = nombre !== seleccionado;
-        });
-        botones.forEach((item) => {
-            const activo = item === boton;
-            item.classList.toggle('btn-danger', activo);
-            item.classList.toggle('btn-outline-danger', !activo);
-            item.setAttribute('aria-pressed', activo ? 'true' : 'false');
-        });
-    }));
 });
 </script>
 {% endblock %}
