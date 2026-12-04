@@ -797,11 +797,34 @@ def estadisticas_operativas_view(request):
     meses = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
     emergencias_por_mes = [0] * 12
     emergencias_por_dia_hora = [[0 for _ in range(24)] for _ in range(7)]
-    for fecha in emergencias.values_list('fecha_hora_alarma', flat=True).iterator():
+    from .models import RegistroOperativo
+
+    # El heatmap representa el despacho: usa la hora registrada en la actividad
+    # operativa vinculada y conserva la hora de alarma como respaldo para los
+    # registros históricos que todavía no tienen una actividad asociada.
+    despachos_por_emergencia = {}
+    for emergencia_id, fecha, hora in RegistroOperativo.objects.filter(
+        emergencia__in=emergencias,
+        tipo__in=['emergencia', 'emergencia_vehicular'],
+        hora_despacho__isnull=False,
+    ).exclude(fecha_inicio__isnull=True).values_list(
+        'emergencia_id', 'fecha_inicio', 'hora_despacho'
+    ).iterator():
+        if emergencia_id not in despachos_por_emergencia:
+            momento = datetime.combine(fecha, hora)
+            despachos_por_emergencia[emergencia_id] = timezone.make_aware(
+                momento, timezone.get_current_timezone()
+            )
+
+    for emergencia_id, alarma in emergencias.values_list('id', 'fecha_hora_alarma').iterator():
+        if alarma:
+            fecha_alarma_local = timezone.localtime(alarma)
+            emergencias_por_mes[fecha_alarma_local.month - 1] += 1
+        fecha = despachos_por_emergencia.get(emergencia_id) or alarma
         if fecha:
             fecha_local = timezone.localtime(fecha)
-            emergencias_por_mes[fecha_local.month - 1] += 1
             emergencias_por_dia_hora[fecha_local.weekday()][fecha_local.hour] += 1
+    total_emergencias_heatmap = sum(sum(fila) for fila in emergencias_por_dia_hora)
 
     despachos_por_carro = list(
         despachos.values('unidad__nombre', 'unidad__compania__nombre')
@@ -903,7 +926,6 @@ def estadisticas_operativas_view(request):
     # Indicadores operativos adicionales, calculados desde registros estructurados.
     from collections import Counter, defaultdict
     from statistics import median
-    from .models import RegistroOperativo
     from .operaciones import RONDAS_CHECKLIST
     registros_ops = RegistroOperativo.objects.filter(fecha_inicio__gte=inicio.date(), fecha_inicio__lt=fin.date())
     if compania_id:
@@ -1074,6 +1096,7 @@ def estadisticas_operativas_view(request):
             {'label': dia, 'horas': [{'hora': hora, 'value': total, 'intensidad': round(total / max(max(fila) for fila in emergencias_por_dia_hora), 2) if max(max(fila) for fila in emergencias_por_dia_hora) else 0} for hora, total in enumerate(fila)]}
             for dia, fila in zip(['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'], emergencias_por_dia_hora)
         ],
+        'total_emergencias_heatmap': total_emergencias_heatmap,
         'emergencias_por_tipo': agregar_porcentaje(emergencias_por_tipo),
         'despachos_por_carro': normalizar_barras(despachos_por_carro, 'unidad__nombre', 'total'),
         'salidas_por_carro': normalizar_barras(salidas_por_carro, 'unidad__nombre', 'total'),
