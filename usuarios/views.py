@@ -8,7 +8,7 @@ from django.contrib.auth import update_session_auth_hash
 from django.utils.html import escape
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.db import IntegrityError, transaction
-from django.db.models import Sum, Case, When, DecimalField, F, Q, Count, Prefetch, Value
+from django.db.models import Sum, Case, When, DecimalField, F, Q, Count, Prefetch, Value, OuterRef, Subquery
 from django.utils import timezone
 from django.db.models.functions import TruncDay, Concat
 from datetime import datetime, timedelta
@@ -30,8 +30,8 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
 import openpyxl
 from reportlab.lib.units import inch
-from .forms import RegistroForm, LoginForm, ProyectoForm, ArchivoProyectoForm, DocumentoForm, CarpetaForm, SalidaTerrenoForm, EmergenciaForm, PerfilForm, PasswordChangeForm, CapacitacionForm, ReunionForm, MantenimientoForm, ArchivoMantenimientoForm, InventarioForm, DevolucionInventarioForm, CajaChicaForm, AdminUserCreationForm, AdminUserChangeForm, RolForm, CompaniaForm, InventarioEditForm, InventarioGroupEditForm, AvisoForm, ReporteErrorForm, PasswordResetRequestForm, PasswordResetVerifyForm, PasswordResetNewPasswordForm, VehiculoForm, VehiculoHojaVidaForm, VehiculoDocumentacionForm, RondaVehiculoForm, LicenciaMedicaForm
-from .models import CatalogoAdministrable, CatalogoAuditoria, EspecialidadVoluntario, FacilitadorCapacitacion, Rol, Compania, Proyecto, ArchivoProyecto, Documento, Carpeta, SalidaTerreno, SalidaTerrenoUnidad, Emergencia, EmergenciaUnidad, Usuario, Capacitacion, CursoMalla, Mantenimiento, ArchivoMantenimiento, Inventario, DevolucionInventario, DevolucionInventarioFoto, CajaChica, CuotaVoluntario, Notificacion, Aviso, AvisoDestinatario, ReporteError, PasswordResetCode, RegistroPendiente, Vehiculo, RondaVehiculo, LicenciaMedica
+from .forms import RegistroForm, LoginForm, ProyectoForm, ArchivoProyectoForm, DocumentoForm, CarpetaForm, SalidaTerrenoForm, EmergenciaForm, PerfilForm, PasswordChangeForm, CapacitacionForm, ReunionForm, MantenimientoForm, ArchivoMantenimientoForm, InventarioForm, DevolucionInventarioForm, CajaChicaForm, AdminUserCreationForm, AdminUserChangeForm, RolForm, CompaniaForm, InventarioEditForm, InventarioGroupEditForm, AvisoForm, ReporteErrorForm, PasswordResetRequestForm, PasswordResetVerifyForm, PasswordResetNewPasswordForm, VehiculoForm, VehiculoHojaVidaForm, VehiculoDocumentacionForm, RondaVehiculoForm, LicenciaMedicaForm, LicenciaVoluntarioForm, EstadoVoluntarioForm, CargoVoluntarioForm
+from .models import CatalogoAdministrable, CatalogoAuditoria, EspecialidadVoluntario, FacilitadorCapacitacion, EstadoVoluntario, CargoVoluntario, Rol, Compania, Proyecto, ArchivoProyecto, Documento, Carpeta, SalidaTerreno, SalidaTerrenoUnidad, Emergencia, EmergenciaUnidad, Usuario, Capacitacion, CursoMalla, Mantenimiento, ArchivoMantenimiento, Inventario, DevolucionInventario, DevolucionInventarioFoto, CajaChica, CuotaVoluntario, Notificacion, Aviso, AvisoDestinatario, ReporteError, PasswordResetCode, RegistroPendiente, Vehiculo, RondaVehiculo, LicenciaMedica
 from .decorators import admin_required, permiso_requerido, pertenencia_compania
 from .inventory_permissions import (
     puede_acceder_inventario_compania,
@@ -494,75 +494,45 @@ def dashboard_view(request):
 def novedades_view(request):
     rol = getattr(request.user, 'rol', None)
     puede_ver = request.user.is_superuser or bool(rol and rol.ver_novedades)
-    puede_editar = request.user.is_superuser or bool(rol and rol.editar_novedades)
     if not puede_ver:
         messages.error(request, 'No tienes permiso para acceder a Novedades.')
         return redirect('dashboard')
 
-    nombre_rol = (getattr(rol, 'nombre', '') or '').strip().casefold()
-    acceso_global = request.user.is_superuser or nombre_rol in {'admin', 'administrador'}
-    integrantes = Usuario.objects.miembros_activos().select_related('compania').order_by('compania__nombre', 'apellido', 'nombre')
-    licencias = LicenciaMedica.objects.select_related('integrante', 'compania', 'registrado_por')
-    if not acceso_global:
-        if request.user.compania_id:
-            integrantes = integrantes.filter(compania_id=request.user.compania_id)
-            licencias = licencias.filter(compania_id=request.user.compania_id)
-        else:
-            integrantes = integrantes.none()
-            licencias = licencias.none()
+    avisos = AvisoDestinatario.objects.filter(usuario=request.user).select_related('aviso', 'aviso__creado_por').order_by('-aviso__fecha_creacion')
+    return render(request, 'usuarios/novedades.html', {'avisos': avisos})
 
-    form = LicenciaMedicaForm(request.POST or None, request.FILES or None)
-    form.fields['integrante'].queryset = integrantes
-    if request.method == 'POST':
-        if not puede_editar:
-            messages.error(request, 'No tienes permiso para modificar Novedades.')
-            return redirect('novedades')
-        if request.POST.get('accion') == 'eliminar':
-            licencia = get_object_or_404(licencias, pk=request.POST.get('licencia_id'))
-            archivo = licencia.archivo
-            licencia.delete()
-            if archivo:
-                archivo.delete(save=False)
-            messages.success(request, 'Registro de licencia eliminado.')
-            return redirect('novedades')
-        if form.is_valid():
-            licencia = form.save(commit=False)
-            licencia.compania = licencia.integrante.compania
-            licencia.registrado_por = request.user
-            licencia.save()
-            messages.success(request, 'Licencia médica registrada.')
-            return redirect('novedades')
 
-    hoy = timezone.localdate()
-    return render(request, 'usuarios/novedades.html', {
-        'form': form,
-        'puede_editar_novedades': puede_editar,
-        'licencias': licencias.order_by('-fecha_inicio'),
-        'hoy': hoy,
-    })
+def _puede_ver_licencias_voluntario(usuario, compania_id):
+    if usuario.is_superuser:
+        return True
+    rol = getattr(usuario, 'rol', None)
+    if not rol or not rol.ver_licencias_voluntarios:
+        return False
+    nombre = (rol.nombre or '').strip().casefold()
+    nombre = nombre.translate(str.maketrans('áéíóú', 'aeiou'))
+    es_comandancia = any(nombre.startswith(prefijo) for prefijo in (
+        'comandante', 'superintendente', 'vice superintendente',
+        'vicesuperintendente', 'segundo comandante', '2do comandante',
+    ))
+    es_directivo_compania = any(nombre.startswith(prefijo) for prefijo in (
+        'director', 'capitan', 'secretario de compania', 'secretaria de compania',
+    )) or nombre in {'secretario', 'secretaria'}
+    return es_comandancia or (es_directivo_compania and usuario.compania_id == compania_id)
 
 
 @login_required
 def licencia_medica_archivo_view(request, licencia_id):
     rol = getattr(request.user, 'rol', None)
-    puede_ver = request.user.is_superuser or bool(rol and rol.ver_novedades)
-    if not puede_ver:
+    if not (request.user.is_superuser or bool(rol and rol.ver_licencias_voluntarios)):
         messages.error(request, 'No tienes permiso para acceder a este archivo.')
         return redirect('dashboard')
-
-    nombre_rol = (getattr(rol, 'nombre', '') or '').strip().casefold()
-    acceso_global = request.user.is_superuser or nombre_rol in {'admin', 'administrador'}
-    licencias = LicenciaMedica.objects.select_related('compania')
-    if not acceso_global:
-        if request.user.compania_id:
-            licencias = licencias.filter(compania_id=request.user.compania_id)
-        else:
-            licencias = licencias.none()
-
-    licencia = get_object_or_404(licencias, pk=licencia_id)
+    licencia = get_object_or_404(LicenciaMedica.objects.select_related('integrante'), pk=licencia_id)
+    if not _puede_ver_licencias_voluntario(request.user, licencia.compania_id):
+        messages.error(request, 'No tienes permiso para acceder a este archivo de otra compañía.')
+        return redirect('dashboard')
     if not licencia.archivo or not licencia.archivo.storage.exists(licencia.archivo.name):
         messages.error(request, 'El archivo adjunto no está disponible.')
-        return redirect('novedades')
+        return redirect('voluntario_detalle', user_id=licencia.integrante_id)
 
     nombre_archivo = licencia.archivo.name.rsplit('/', 1)[-1]
     return FileResponse(licencia.archivo.open('rb'), as_attachment=True, filename=nombre_archivo)
@@ -3678,6 +3648,84 @@ def capacitaciones_view(request):
         )
     ).order_by('nombre')
 
+    # Porcentajes de abono: el denominador se obtiene de convocatorias dirigidas
+    # a la compañía y solo se cuenta dentro de cada período de estado, sin bajas
+    # ni licencias/permisos vigentes.
+    estado_abono_filtro = request.GET.get('estado_abono', '')
+    puede_ver_rut_abono = request.user.is_superuser or bool(getattr(request.user, 'rol', None) and request.user.rol.ver_rut_voluntarios)
+    estado_abono_actual = EstadoVoluntario.objects.filter(voluntario_id=OuterRef('pk')).order_by('-fecha', '-creado_en', '-id').values('estado')[:1]
+    lista_abono = lista_abono.annotate(estado_actual=Subquery(estado_abono_actual))
+    if estado_abono_filtro in {'aspirante', 'voluntario'}:
+        lista_abono = lista_abono.filter(estado_actual=estado_abono_filtro)
+    filas_abono = list(lista_abono)
+    ids_abono = {usuario.pk for usuario in filas_abono}
+    eventos_convocados = []
+    companias_abono = {usuario.compania_id for usuario in filas_abono if usuario.compania_id}
+    filtro_eventos_cap = Q()
+    filtro_eventos_em = Q()
+    filtro_eventos_salida = Q()
+    if fecha_inicio_filtro:
+        filtro_eventos_cap &= Q(fecha_inicio__date__gte=fecha_inicio_filtro)
+        filtro_eventos_em &= Q(fecha_hora_alarma__date__gte=fecha_inicio_filtro)
+        filtro_eventos_salida &= Q(fecha_hora_salida__date__gte=fecha_inicio_filtro)
+    if fecha_fin_filtro:
+        filtro_eventos_cap &= Q(fecha_inicio__date__lte=fecha_fin_filtro)
+        filtro_eventos_em &= Q(fecha_hora_alarma__date__lte=fecha_fin_filtro)
+        filtro_eventos_salida &= Q(fecha_hora_salida__date__lte=fecha_fin_filtro)
+    eventos_convocados.extend(
+        ('actividad', actividad.pk, timezone.localtime(actividad.fecha_inicio).date() if timezone.is_aware(actividad.fecha_inicio) else actividad.fecha_inicio.date(), set(actividad.companias_invitadas.values_list('id', flat=True)), set(actividad.asistentes.values_list('id', flat=True)))
+        for actividad in Capacitacion.objects.filter(filtro_eventos_cap, companias_invitadas__id__in=companias_abono).exclude(tipo_actividad='Visita').distinct().prefetch_related('companias_invitadas', 'asistentes')
+    )
+    for emergencia in Emergencia.objects.filter(filtro_eventos_em, unidades_asistencia__unidad__compania_id__in=companias_abono).distinct().prefetch_related('asistentes', 'unidades_asistencia__asistentes', 'unidades_asistencia__unidad'):
+        companias_evento = {unidad.unidad.compania_id for unidad in emergencia.unidades_asistencia.all() if unidad.unidad.compania_id}
+        asistentes_evento = set(emergencia.asistentes.values_list('id', flat=True))
+        for unidad in emergencia.unidades_asistencia.all():
+            asistentes_evento.update(unidad.asistentes.values_list('id', flat=True))
+        if emergencia.fecha_hora_alarma:
+            eventos_convocados.append(('emergencia', emergencia.pk, timezone.localtime(emergencia.fecha_hora_alarma).date() if timezone.is_aware(emergencia.fecha_hora_alarma) else emergencia.fecha_hora_alarma.date(), companias_evento, asistentes_evento))
+    for salida in SalidaTerreno.objects.filter(filtro_eventos_salida, unidades__compania_id__in=companias_abono).distinct().prefetch_related('asistencias_unidades__asistentes', 'unidades'):
+        companias_evento = {unidad.compania_id for unidad in salida.unidades.all() if unidad.compania_id}
+        asistentes_evento = set()
+        for unidad in salida.asistencias_unidades.all():
+            asistentes_evento.update(unidad.asistentes.values_list('id', flat=True))
+        if salida.personal_a_cargo_id:
+            asistentes_evento.add(salida.personal_a_cargo_id)
+        eventos_convocados.append(('salida', salida.pk, timezone.localtime(salida.fecha_hora_salida).date() if timezone.is_aware(salida.fecha_hora_salida) else salida.fecha_hora_salida.date(), companias_evento, asistentes_evento))
+
+    historiales = {usuario_id: [] for usuario_id in ids_abono}
+    for cambio in EstadoVoluntario.objects.filter(voluntario_id__in=ids_abono).order_by('voluntario_id', 'fecha', 'creado_en', 'id'):
+        historiales[cambio.voluntario_id].append(cambio)
+    licencias_abono = {usuario_id: [] for usuario_id in ids_abono}
+    for integrante_id, inicio, termino in LicenciaMedica.objects.filter(integrante_id__in=ids_abono).values_list('integrante_id', 'fecha_inicio', 'fecha_termino'):
+        licencias_abono[integrante_id].append((inicio, termino))
+    for usuario in filas_abono:
+        estados = historiales[usuario.pk]
+        convocados_por_estado = {'aspirante': 0, 'voluntario': 0}
+        asistidos_por_estado = {'aspirante': 0, 'voluntario': 0}
+        for _, _, fecha_evento, companias_evento, asistentes_evento in eventos_convocados:
+            if usuario.compania_id not in companias_evento:
+                continue
+            if (fecha_inicio_filtro and fecha_evento.isoformat() < fecha_inicio_filtro) or (fecha_fin_filtro and fecha_evento.isoformat() > fecha_fin_filtro):
+                continue
+            estado_evento = None
+            for cambio in estados:
+                if cambio.fecha <= fecha_evento:
+                    estado_evento = cambio.estado
+                else:
+                    break
+            if estado_evento not in convocados_por_estado:
+                continue
+            if any(inicio <= fecha_evento <= termino for inicio, termino in licencias_abono[usuario.pk]):
+                continue
+            convocados_por_estado[estado_evento] += 1
+            if usuario.pk in asistentes_evento:
+                asistidos_por_estado[estado_evento] += 1
+        usuario.porcentaje_aspirante = round(100 * asistidos_por_estado['aspirante'] / convocados_por_estado['aspirante']) if convocados_por_estado['aspirante'] else None
+        usuario.porcentaje_voluntario = round(100 * asistidos_por_estado['voluntario'] / convocados_por_estado['voluntario']) if convocados_por_estado['voluntario'] else None
+        usuario.convocatorias_aspirante = convocados_por_estado['aspirante']
+        usuario.convocatorias_voluntario = convocados_por_estado['voluntario']
+        usuario.estado_actual_abono = estados[-1].estado if estados else ''
+
     context = {
         'form': form,
         'capacitaciones': capacitaciones,
@@ -3691,8 +3739,11 @@ def capacitaciones_view(request):
         'lista_abono': lista_abono,
         'fecha_inicio_filtro': fecha_inicio_filtro,
         'fecha_fin_filtro': fecha_fin_filtro,
-        'compania_filtro': compania_filtro
+        'compania_filtro': compania_filtro,
+        'estado_abono_filtro': estado_abono_filtro,
+        'puede_ver_rut_abono': puede_ver_rut_abono,
     }
+    context['lista_abono'] = filas_abono
     return render(request, 'usuarios/capacitaciones.html', context)
 
 
@@ -4697,32 +4748,195 @@ def compania_delete_view(request, compania_id):
 
 @login_required
 def voluntarios_view(request):
-    voluntarios = Usuario.objects.miembros_activos().exclude(
+    rol = getattr(request.user, 'rol', None)
+    puede_ver_modulo = request.user.is_superuser or bool(rol and rol.ver_voluntarios)
+    if not puede_ver_modulo:
+        messages.error(request, 'Tu rol no tiene acceso al módulo Voluntarios.')
+        return redirect('dashboard')
+    puede_ver_inactivos = request.user.is_superuser or bool(rol and rol.ver_voluntarios_inactivos)
+    puede_ver_rut = request.user.is_superuser or bool(rol and rol.ver_rut_voluntarios)
+    estado_actual = EstadoVoluntario.objects.filter(voluntario_id=OuterRef('pk')).order_by('-fecha', '-creado_en', '-id').values('estado')[:1]
+    voluntarios = Usuario.objects.filter(compania__isnull=False).exclude(
         clave_radial__iexact='programador'
-    ).select_related('compania').prefetch_related('especialidades').order_by(
-        'clave_radial', 'apellido', 'nombre'
-    )
+    ).select_related('compania').prefetch_related('especialidades').annotate(
+        estado_actual=Subquery(estado_actual)
+    ).order_by('clave_radial', 'apellido', 'nombre')
+    if not puede_ver_inactivos:
+        voluntarios = voluntarios.filter(is_active=True).exclude(estado_actual='baja')
     busqueda = (request.GET.get('q') or '').strip()
+    estado_filtro = request.GET.get('estado', '')
     if busqueda:
         voluntarios = voluntarios.filter(
             Q(nombre__icontains=busqueda) | Q(apellido__icontains=busqueda) |
             Q(clave_radial__icontains=busqueda) | Q(compania__nombre__icontains=busqueda)
         )
+    if estado_filtro in {'aspirante', 'voluntario', 'baja'}:
+        voluntarios = voluntarios.filter(estado_actual=estado_filtro)
     page_obj = Paginator(voluntarios, 10).get_page(request.GET.get('page'))
     return render(request, 'usuarios/voluntarios.html', {
         'page_obj': page_obj,
         'busqueda': busqueda,
+        'estado_filtro': estado_filtro,
+        'puede_ver_rut': puede_ver_rut,
+        'puede_ver_inactivos': puede_ver_inactivos,
     })
 
 
 @login_required
+def voluntarios_exportar_excel_view(request):
+    rol = getattr(request.user, 'rol', None)
+    if not (request.user.is_superuser or bool(rol and rol.ver_voluntarios)):
+        messages.error(request, 'Tu rol no tiene acceso al listado de voluntarios.')
+        return redirect('dashboard')
+    puede_ver_inactivos = request.user.is_superuser or bool(rol and rol.ver_voluntarios_inactivos)
+    puede_ver_rut = request.user.is_superuser or bool(rol and rol.ver_rut_voluntarios)
+    estado_actual = EstadoVoluntario.objects.filter(voluntario_id=OuterRef('pk')).order_by('-fecha', '-creado_en', '-id').values('estado')[:1]
+    voluntarios = Usuario.objects.filter(compania__isnull=False).exclude(clave_radial__iexact='programador').select_related('compania').annotate(estado_actual=Subquery(estado_actual)).order_by('clave_radial', 'apellido', 'nombre')
+    if not puede_ver_inactivos:
+        voluntarios = voluntarios.filter(is_active=True).exclude(estado_actual='baja')
+    busqueda = (request.GET.get('q') or '').strip()
+    if busqueda:
+        voluntarios = voluntarios.filter(Q(nombre__icontains=busqueda) | Q(apellido__icontains=busqueda) | Q(clave_radial__icontains=busqueda) | Q(compania__nombre__icontains=busqueda))
+    estado_filtro = request.GET.get('estado', '')
+    if estado_filtro in {'aspirante', 'voluntario', 'baja'}:
+        voluntarios = voluntarios.filter(estado_actual=estado_filtro)
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    sheet.title = 'Voluntarios'
+    headers = ['N° de registro', 'Nombre', 'Compañía', 'Estado', 'Especialidades']
+    if puede_ver_rut:
+        headers.insert(2, 'RUT')
+    sheet.append(headers)
+    for voluntario in voluntarios.prefetch_related('especialidades'):
+        fila = [voluntario.clave_radial or '', voluntario.get_full_name().upper()]
+        if puede_ver_rut:
+            fila.append(voluntario.rut or '')
+        fila.extend([
+            voluntario.compania.nombre,
+            dict(EstadoVoluntario.ESTADOS).get(voluntario.estado_actual, 'Sin estado'),
+            ', '.join(voluntario.especialidades.values_list('nombre', flat=True)),
+        ])
+        sheet.append(fila)
+    for columna in sheet.columns:
+        ancho = min(max(max(len(str(celda.value or '')) for celda in columna) + 2, 14), 42)
+        sheet.column_dimensions[columna[0].column_letter].width = ancho
+    output = BytesIO()
+    workbook.save(output)
+    output.seek(0)
+    response = HttpResponse(output.getvalue(), content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    response['Content-Disposition'] = 'attachment; filename="voluntarios.xlsx"'
+    return response
+
+
+@login_required
 def voluntario_detalle_view(request, user_id):
-    voluntario = get_object_or_404(
-        Usuario.objects.miembros_activos().exclude(clave_radial__iexact='programador')
-        .select_related('compania').prefetch_related('especialidades'),
-        pk=user_id,
-    )
-    return render(request, 'usuarios/voluntario_detalle.html', {'voluntario': voluntario})
+    rol = getattr(request.user, 'rol', None)
+    if not (request.user.is_superuser or bool(rol and rol.ver_voluntarios)):
+        messages.error(request, 'Tu rol no tiene acceso a las fichas de voluntarios.')
+        return redirect('dashboard')
+    puede_ver_inactivos = request.user.is_superuser or bool(rol and rol.ver_voluntarios_inactivos)
+    voluntarios = Usuario.objects.filter(compania__isnull=False).exclude(clave_radial__iexact='programador')
+    if not puede_ver_inactivos:
+        voluntarios = voluntarios.filter(is_active=True)
+    estado_actual_qs = EstadoVoluntario.objects.filter(voluntario_id=OuterRef('pk')).order_by('-fecha', '-creado_en', '-id').values('estado')[:1]
+    voluntarios = voluntarios.annotate(estado_actual=Subquery(estado_actual_qs))
+    if not puede_ver_inactivos:
+        voluntarios = voluntarios.exclude(estado_actual='baja')
+    voluntario = get_object_or_404(voluntarios.select_related('compania').prefetch_related('especialidades'), pk=user_id)
+    puede_gestionar = request.user.is_superuser or bool(rol and rol.editar_voluntarios)
+    puede_ver_rut = request.user.is_superuser or bool(rol and rol.ver_rut_voluntarios)
+    puede_ver_licencias = _puede_ver_licencias_voluntario(request.user, voluntario.compania_id)
+    puede_editar_licencias = request.user.is_superuser or bool(puede_ver_licencias and rol and rol.editar_licencias_voluntarios)
+
+    estado_form = EstadoVoluntarioForm()
+    cargo_form = CargoVoluntarioForm()
+    licencia_form = LicenciaVoluntarioForm()
+    if request.method == 'POST':
+        accion = request.POST.get('accion')
+        if accion == 'estado':
+            if not puede_gestionar:
+                messages.error(request, 'No tienes permiso para actualizar estados de voluntarios.')
+            else:
+                estado_form = EstadoVoluntarioForm(request.POST)
+                ultimo = voluntario.historial_estados.order_by('-fecha', '-creado_en', '-id').first()
+                if estado_form.is_valid():
+                    nuevo_estado = estado_form.cleaned_data['estado']
+                    permitidos = {
+                        None: {'aspirante', 'voluntario'},
+                        'aspirante': {'voluntario', 'baja'},
+                        'voluntario': {'baja'},
+                        'baja': {'aspirante'},
+                    }
+                    if nuevo_estado not in permitidos.get(ultimo.estado if ultimo else None, set()):
+                        estado_form.add_error('estado', 'La secuencia no es válida. Después de una baja, registra el reingreso como aspirante.')
+                    elif ultimo and estado_form.cleaned_data['fecha'] < ultimo.fecha:
+                        estado_form.add_error('fecha', 'La fecha debe ser igual o posterior al último cambio de estado.')
+                    else:
+                        estado = estado_form.save(commit=False)
+                        estado.voluntario = voluntario
+                        estado.registrado_por = request.user
+                        estado.save()
+                        if nuevo_estado == 'baja' and voluntario.is_active:
+                            voluntario.is_active = False
+                            voluntario.save(update_fields=['is_active'])
+                        elif nuevo_estado == 'aspirante' and not voluntario.is_active:
+                            voluntario.is_active = True
+                            voluntario.save(update_fields=['is_active'])
+                        messages.success(request, 'Estado agregado al historial.')
+                        return redirect('voluntario_detalle', user_id=voluntario.pk)
+                if estado_form.errors:
+                    messages.error(request, 'Revisa los datos del cambio de estado.')
+        elif accion == 'cargo':
+            if not puede_gestionar:
+                messages.error(request, 'No tienes permiso para administrar cargos.')
+            else:
+                cargo_form = CargoVoluntarioForm(request.POST)
+                if cargo_form.is_valid():
+                    cargo = cargo_form.save(commit=False)
+                    cargo.voluntario = voluntario
+                    cargo.registrado_por = request.user
+                    cargo.save()
+                    messages.success(request, 'Cargo agregado al historial. No modifica el estado del voluntario.')
+                    return redirect('voluntario_detalle', user_id=voluntario.pk)
+        elif accion == 'licencia':
+            if not puede_editar_licencias:
+                messages.error(request, 'No tienes permiso para registrar licencias o permisos de esta compañía.')
+            else:
+                licencia_form = LicenciaVoluntarioForm(request.POST, request.FILES)
+                if licencia_form.is_valid():
+                    licencia = licencia_form.save(commit=False)
+                    licencia.integrante = voluntario
+                    licencia.compania = voluntario.compania
+                    licencia.registrado_por = request.user
+                    licencia.save()
+                    messages.success(request, 'Licencia o permiso registrado en la ficha.')
+                    return redirect('voluntario_detalle', user_id=voluntario.pk)
+        elif accion == 'eliminar_licencia' and puede_editar_licencias:
+            licencia = get_object_or_404(LicenciaMedica, pk=request.POST.get('licencia_id'), integrante=voluntario, compania=voluntario.compania)
+            archivo = licencia.archivo
+            licencia.delete()
+            if archivo:
+                archivo.delete(save=False)
+            messages.success(request, 'Registro de licencia o permiso eliminado.')
+            return redirect('voluntario_detalle', user_id=voluntario.pk)
+
+    ultimo_estado = voluntario.historial_estados.order_by('-fecha', '-creado_en', '-id').first()
+    licencias = LicenciaMedica.objects.filter(integrante=voluntario).select_related('registrado_por').order_by('-fecha_inicio') if puede_ver_licencias else LicenciaMedica.objects.none()
+    return render(request, 'usuarios/voluntario_detalle.html', {
+        'voluntario': voluntario,
+        'ultimo_estado': ultimo_estado,
+        'historial_estados': voluntario.historial_estados.select_related('registrado_por').all(),
+        'historial_cargos': voluntario.historial_cargos.select_related('registrado_por').all(),
+        'puede_gestionar': puede_gestionar,
+        'puede_ver_rut': puede_ver_rut,
+        'puede_ver_licencias': puede_ver_licencias,
+        'puede_editar_licencias': puede_editar_licencias,
+        'licencias': licencias,
+        'estado_form': estado_form,
+        'cargo_form': cargo_form,
+        'licencia_form': licencia_form,
+        'hoy': timezone.localdate(),
+    })
 
 
 @login_required

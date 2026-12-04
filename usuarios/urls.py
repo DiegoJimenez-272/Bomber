@@ -104,6 +104,7 @@ urlpatterns = [
     path('administracion/compania/<int:compania_id>/delete/', views.compania_delete_view, name='compania_delete'),
 
     # Voluntarios
+    path('voluntarios/exportar-excel/', views.voluntarios_exportar_excel_view, name='voluntarios_exportar_excel'),
     path('voluntarios/', views.voluntarios_view, name='voluntarios'),
     path('voluntarios/<int:user_id>/', views.voluntario_detalle_view, name='voluntario_detalle'),
 

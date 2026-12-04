@@ -498,7 +498,7 @@
                         <input type="hidden" name="tab" value="abono">
 
                         <!-- Búsqueda en tiempo real -->
-                        <div class="col-12 col-md-6 col-lg-3">
+                        <div class="col-12 col-md-6 col-lg-2">
                             <label class="form-label small fw-semibold text-muted mb-1">
                                 <i class="bi bi-search me-1"></i>Buscar Bombero
                             </label>
@@ -506,6 +506,15 @@
                                 <span class="input-group-text bg-light"><i class="bi bi-search text-muted"></i></span>
                                 <input class="form-control" type="search" id="abonoSearchInput" placeholder="Escribe nombre o RUT...">
                             </div>
+                        </div>
+
+                        <div class="col-12 col-md-6 col-lg-2">
+                            <label class="form-label small fw-semibold text-muted mb-1"><i class="bi bi-person-check me-1"></i>Estado</label>
+                            <select name="estado_abono" class="form-select form-select-sm" onchange="this.form.submit()">
+                                <option value="">Todos</option>
+                                <option value="aspirante" {% if estado_abono_filtro == 'aspirante' %}selected{% endif %}>Aspirante</option>
+                                <option value="voluntario" {% if estado_abono_filtro == 'voluntario' %}selected{% endif %}>Voluntario</option>
+                            </select>
                         </div>
 
                         <!-- Filtro por Compañía -->
@@ -590,7 +599,8 @@
                     <table class="table table-hover align-middle mb-0" id="abonoTable">
                         <thead class="table-light text-uppercase small text-secondary">
                             <tr>
-                                <th class="ps-3 py-3" style="min-width: 250px;">Bombero</th>
+                                <th class="ps-3 py-3" style="min-width: 250px;">N° registro · Voluntario</th>
+                                <th class="text-center py-3" title="Asistencia calculada por separado durante los períodos de aspirante y voluntario">% asistencia<br><small>Aspirante / Voluntario</small></th>
                                 <th class="text-center py-3" title="Emergencias"><i class="bi bi-fire text-danger me-1"></i>Emergencias</th>
                                 <th class="text-center py-3" title="Cursos"><i class="bi bi-mortarboard-fill text-primary me-1"></i>Cursos</th>
                                 <th class="text-center py-3" title="Reuniones"><i class="bi bi-briefcase-fill text-warning me-1"></i>Reuniones</th>
@@ -604,7 +614,7 @@
                         </thead>
                         <tbody id="abonoTableBody">
                             {% for u in lista_abono %}
-                            <tr class="abono-row" data-nombre="{{ u.get_full_name|lower }}" data-rut="{{ u.rut|default:''|lower }}">
+                            <tr class="abono-row" data-nombre="{{ u.get_full_name|lower }}" data-clave="{{ u.clave_radial|default:''|lower }}" data-rut="{% if puede_ver_rut_abono %}{{ u.rut|default:''|lower }}{% endif %}">
                                 <td class="ps-3">
                                     <div class="d-flex align-items-center">
                                         <div class="text-white rounded-circle d-flex align-items-center justify-content-center me-3 shadow-sm fw-bold" 
@@ -612,9 +622,10 @@
                                             {{ u.nombre.0|upper }}{{ u.apellido.0|upper }}
                                         </div>
                                         <div>
-                                            <div class="fw-bold text-dark">{{ u.get_full_name }}</div>
+                                            <div class="fw-bold text-dark">{{ u.nombre_operativo }}</div>
                                             <div class="small d-flex align-items-center gap-2 mt-1 flex-wrap">
-                                                <span class="text-muted"><i class="bi bi-person-vcard me-1"></i>{{ u.rut|default:"Sin RUT" }}</span>
+                                                {% if puede_ver_rut_abono %}<span class="text-muted"><i class="bi bi-person-vcard me-1"></i>{{ u.rut|default:"Sin RUT" }}</span>{% endif %}
+                                                {% if u.estado_actual_abono == 'aspirante' %}<span class="badge text-bg-warning">Aspirante</span>{% elif u.estado_actual_abono == 'voluntario' %}<span class="badge text-bg-success">Voluntario</span>{% endif %}
                                                 {% if u.compania %}
                                                 <span class="badge bg-light text-dark border px-2 py-1"><i class="bi bi-shield-fill text-danger me-1"></i>{{ u.compania.nombre }}</span>
                                                 {% else %}
@@ -623,6 +634,10 @@
                                             </div>
                                         </div>
                                     </div>
+                                </td>
+                                <td class="text-center">
+                                    <div class="small">Aspirante: {% if u.porcentaje_aspirante != None %}<strong>{{ u.porcentaje_aspirante }}%</strong>{% else %}<span class="text-muted">—</span>{% endif %}</div>
+                                    <div class="small">Voluntario: {% if u.porcentaje_voluntario != None %}<strong>{{ u.porcentaje_voluntario }}%</strong>{% else %}<span class="text-muted">—</span>{% endif %}</div>
                                 </td>
                                 <td class="text-center">
                                     {% if u.total_emergencias > 0 %}
@@ -688,14 +703,14 @@
                             </tr>
                             {% empty %}
                             <tr>
-                                <td colspan="9" class="text-center text-muted py-5">
+                                <td colspan="11" class="text-center text-muted py-5">
                                     <i class="bi bi-inbox fs-1 d-block mb-2 text-muted opacity-50"></i>
                                     No hay bomberos activos para mostrar con los filtros aplicados.
                                 </td>
                             </tr>
                             {% endfor %}
                             <tr id="noAbonoFound" style="display: none;">
-                                <td colspan="9" class="text-center text-muted py-5">
+                                <td colspan="11" class="text-center text-muted py-5">
                                     <i class="bi bi-search fs-1 d-block mb-2 text-muted opacity-50"></i>
                                     No se encontraron bomberos que coincidan con la búsqueda.
                                 </td>
@@ -1328,7 +1343,8 @@ document.addEventListener('DOMContentLoaded', function () {
         const filteredRows = abonoRows.filter(row => {
             const nombre = row.dataset.nombre || '';
             const rut = row.dataset.rut || '';
-            return !query || nombre.includes(query) || rut.includes(query);
+            const clave = row.dataset.clave || '';
+            return !query || nombre.includes(query) || rut.includes(query) || clave.includes(query);
         });
         const totalPages = Math.max(1, Math.ceil(filteredRows.length / abonoPageSize));
         if (abonoCurrentPage > totalPages) abonoCurrentPage = totalPages;

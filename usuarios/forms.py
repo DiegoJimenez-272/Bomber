@@ -218,6 +218,7 @@ class RolForm(forms.ModelForm):
             'ver_resumen_general', 'ver_estadisticas_operativas', 'ver_documentacion', 'ver_escanear_qr', 'ver_inventario',
             'ver_salidas_terreno', 'ver_emergencias', 'ver_capacitaciones', 'ver_malla_curricular', 'ver_mantenimientos', 'ver_proyectos', 'ver_caja_chica',
             'ver_avisos', 'ver_inspectores', 'ver_novedades', 'editar_documentacion', 'editar_inventario', 'gestionar_inventario_todas_companias', 'editar_salidas_terreno',
+            'ver_voluntarios', 'editar_voluntarios', 'ver_licencias_voluntarios', 'ver_rut_voluntarios', 'ver_voluntarios_inactivos', 'editar_licencias_voluntarios',
             'editar_emergencias', 'editar_capacitaciones', 'editar_malla_curricular', 'editar_mantenimientos', 'editar_proyectos', 'editar_caja_chica', 'editar_avisos', 'editar_inspectores', 'editar_novedades'
         ]
         widgets = {
@@ -232,6 +233,7 @@ class RolForm(forms.ModelForm):
             'ver_resumen_general', 'ver_estadisticas_operativas', 'ver_documentacion', 'ver_escanear_qr', 'ver_inventario',
             'ver_salidas_terreno', 'ver_emergencias', 'ver_capacitaciones', 'ver_malla_curricular', 'ver_mantenimientos', 'ver_proyectos', 'ver_caja_chica',
             'ver_avisos', 'ver_inspectores', 'ver_novedades', 'editar_documentacion', 'editar_inventario', 'gestionar_inventario_todas_companias', 'editar_salidas_terreno',
+            'ver_voluntarios', 'editar_voluntarios', 'ver_licencias_voluntarios', 'ver_rut_voluntarios', 'ver_voluntarios_inactivos', 'editar_licencias_voluntarios',
             'editar_emergencias', 'editar_capacitaciones', 'editar_malla_curricular', 'editar_mantenimientos', 'editar_proyectos', 'editar_caja_chica', 'editar_avisos', 'editar_inspectores', 'editar_novedades'
         ]
         for field in permisos_fields:
@@ -248,6 +250,14 @@ class RolForm(forms.ModelForm):
                 self.add_error('gestionar_inventario_todas_companias', 'Activa también Ver Inventario para usar el alcance global.')
         if cleaned_data.get('editar_malla_curricular') and not cleaned_data.get('ver_malla_curricular'):
             self.add_error('editar_malla_curricular', 'Activa también Ver Malla Curricular para permitir su edición.')
+        if cleaned_data.get('editar_licencias_voluntarios') and not cleaned_data.get('ver_licencias_voluntarios'):
+            self.add_error('editar_licencias_voluntarios', 'Activa también Ver licencias y permisos para permitir su administración.')
+        permisos_voluntarios = (
+            'editar_voluntarios', 'ver_licencias_voluntarios', 'editar_licencias_voluntarios',
+            'ver_rut_voluntarios', 'ver_voluntarios_inactivos',
+        )
+        if any(cleaned_data.get(campo) for campo in permisos_voluntarios) and not cleaned_data.get('ver_voluntarios'):
+            self.add_error('ver_voluntarios', 'Activa el acceso al módulo Voluntarios para usar sus permisos asociados.')
         return cleaned_data
 
 
@@ -298,9 +308,10 @@ class LicenciaMedicaForm(forms.ModelForm):
 
     class Meta:
         model = LicenciaMedica
-        fields = ['integrante', 'fecha_inicio', 'fecha_termino', 'archivo']
+        fields = ['integrante', 'tipo', 'fecha_inicio', 'fecha_termino', 'archivo']
         widgets = {
             'integrante': forms.Select(attrs={'class': 'form-select'}),
+            'tipo': forms.Select(attrs={'class': 'form-select'}),
             'fecha_inicio': forms.DateInput(attrs={'class': 'form-control', 'type': 'date'}),
             'fecha_termino': forms.DateInput(attrs={'class': 'form-control', 'type': 'date'}),
             'archivo': forms.FileInput(attrs={'class': 'form-control', 'accept': '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.png,.jpg,.jpeg,.txt,.csv,.zip,.rar'}),
@@ -310,6 +321,67 @@ class LicenciaMedicaForm(forms.ModelForm):
         cleaned_data = super().clean()
         inicio = cleaned_data.get('fecha_inicio')
         termino = cleaned_data.get('fecha_termino')
+        if inicio and termino and termino < inicio:
+            self.add_error('fecha_termino', 'La fecha de término no puede ser anterior al inicio.')
+        return cleaned_data
+
+
+class LicenciaVoluntarioForm(forms.ModelForm):
+    class Meta:
+        model = LicenciaMedica
+        fields = ['tipo', 'fecha_inicio', 'fecha_termino', 'archivo']
+        widgets = {
+            'tipo': forms.Select(attrs={'class': 'form-select'}),
+            'fecha_inicio': forms.DateInput(attrs={'class': 'form-control', 'type': 'date'}),
+            'fecha_termino': forms.DateInput(attrs={'class': 'form-control', 'type': 'date'}),
+            'archivo': forms.FileInput(attrs={'class': 'form-control', 'accept': '.pdf,.doc,.docx,.png,.jpg,.jpeg'}),
+        }
+
+    def clean(self):
+        cleaned_data = super().clean()
+        inicio, termino = cleaned_data.get('fecha_inicio'), cleaned_data.get('fecha_termino')
+        if inicio and termino and termino < inicio:
+            self.add_error('fecha_termino', 'La fecha Hasta no puede ser anterior a Desde.')
+        return cleaned_data
+
+
+class EstadoVoluntarioForm(forms.ModelForm):
+    class Meta:
+        from .models import EstadoVoluntario
+        model = EstadoVoluntario
+        fields = ['estado', 'fecha', 'motivo']
+        widgets = {
+            'estado': forms.Select(attrs={'class': 'form-select'}),
+            'fecha': forms.DateInput(attrs={'class': 'form-control', 'type': 'date'}),
+            'motivo': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Opcional; requerido para baja'}),
+        }
+
+    def clean(self):
+        cleaned_data = super().clean()
+        estado = cleaned_data.get('estado')
+        fecha = cleaned_data.get('fecha')
+        motivo = (cleaned_data.get('motivo') or '').strip()
+        if estado == 'baja' and not motivo:
+            self.add_error('motivo', 'Indica el motivo de la baja.')
+        if fecha and fecha > timezone.localdate():
+            self.add_error('fecha', 'La fecha del cambio no puede estar en el futuro.')
+        return cleaned_data
+
+
+class CargoVoluntarioForm(forms.ModelForm):
+    class Meta:
+        from .models import CargoVoluntario
+        model = CargoVoluntario
+        fields = ['cargo', 'fecha_inicio', 'fecha_termino']
+        widgets = {
+            'cargo': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Ej.: Capitán'}),
+            'fecha_inicio': forms.DateInput(attrs={'class': 'form-control', 'type': 'date'}),
+            'fecha_termino': forms.DateInput(attrs={'class': 'form-control', 'type': 'date'}),
+        }
+
+    def clean(self):
+        cleaned_data = super().clean()
+        inicio, termino = cleaned_data.get('fecha_inicio'), cleaned_data.get('fecha_termino')
         if inicio and termino and termino < inicio:
             self.add_error('fecha_termino', 'La fecha de término no puede ser anterior al inicio.')
         return cleaned_data

@@ -31,6 +31,11 @@ class Rol(models.Model):
     ver_avisos = models.BooleanField(default=False, verbose_name="Avisos")
     ver_inspectores = models.BooleanField(default=False, verbose_name="Inspectores")
     ver_novedades = models.BooleanField(default=False, verbose_name="Novedades")
+    ver_voluntarios = models.BooleanField(default=False, verbose_name="Voluntarios")
+    editar_voluntarios = models.BooleanField(default=False, verbose_name="Administrar historial de voluntarios")
+    ver_licencias_voluntarios = models.BooleanField(default=False, verbose_name="Licencias y permisos de voluntarios")
+    ver_rut_voluntarios = models.BooleanField(default=False, verbose_name="Ver RUT en Voluntarios")
+    ver_voluntarios_inactivos = models.BooleanField(default=False, verbose_name="Ver voluntarios inactivos")
 
     # --- Permisos de Edición / Creación / Eliminación ---
     editar_documentacion = models.BooleanField(default=False, verbose_name="Editar Documentación")
@@ -50,6 +55,7 @@ class Rol(models.Model):
     editar_avisos = models.BooleanField(default=False, verbose_name="Editar Avisos")
     editar_inspectores = models.BooleanField(default=False, verbose_name="Editar Inspectores")
     editar_novedades = models.BooleanField(default=False, verbose_name="Editar Novedades")
+    editar_licencias_voluntarios = models.BooleanField(default=False, verbose_name="Administrar licencias y permisos")
 
     def __str__(self):
         return self.nombre
@@ -170,7 +176,7 @@ class Usuario(AbstractBaseUser, PermissionsMixin):
     @property
     def nombre_operativo(self):
         """Identifica al voluntario en listas operativas sin exponer su correo."""
-        nombre = self.get_full_name().strip().title()
+        nombre = self.get_full_name().strip().upper()
         clave = (self.clave_radial or '').strip() or '—'
         return f'{clave} · {nombre}' if nombre else clave
     
@@ -220,6 +226,45 @@ class Usuario(AbstractBaseUser, PermissionsMixin):
             except Usuario.DoesNotExist:
                 pass
         super().save(*args, **kwargs)
+
+
+class EstadoVoluntario(models.Model):
+    ESTADOS = [
+        ('aspirante', 'Aspirante'),
+        ('voluntario', 'Voluntario'),
+        ('baja', 'Baja'),
+    ]
+    voluntario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='historial_estados')
+    estado = models.CharField(max_length=20, choices=ESTADOS)
+    fecha = models.DateField()
+    motivo = models.CharField(max_length=255, blank=True, default='')
+    registrado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='estados_voluntarios_registrados')
+    creado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['fecha', 'creado_en', 'id']
+        verbose_name = 'Cambio de estado de voluntario'
+        verbose_name_plural = 'Historial de estados de voluntarios'
+
+    def __str__(self):
+        return f'{self.voluntario.nombre_operativo} · {self.get_estado_display()} · {self.fecha:%d/%m/%Y}'
+
+
+class CargoVoluntario(models.Model):
+    voluntario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='historial_cargos')
+    cargo = models.CharField(max_length=100)
+    fecha_inicio = models.DateField()
+    fecha_termino = models.DateField(null=True, blank=True)
+    registrado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='cargos_voluntarios_registrados')
+    creado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-fecha_inicio', 'cargo']
+        verbose_name = 'Cargo de voluntario'
+        verbose_name_plural = 'Historial de cargos de voluntarios'
+
+    def __str__(self):
+        return f'{self.cargo} · {self.voluntario.nombre_operativo}'
 
 class Proyecto(models.Model):
     TIPO_PROYECTO_CHOICES = [
@@ -743,12 +788,20 @@ class Vehiculo(models.Model):
 
 
 class LicenciaMedica(models.Model):
+    TIPOS = [
+        ('licencia_medica', 'Licencia médica'),
+        ('permiso_trabajo', 'Permiso por trabajo'),
+        ('permiso_estudio', 'Permiso por estudio'),
+        ('permiso_viaje', 'Permiso por viaje'),
+        ('otro', 'Otro permiso'),
+    ]
     integrante = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
         related_name='licencias_medicas',
     )
     compania = models.ForeignKey(Compania, on_delete=models.CASCADE, related_name='licencias_medicas')
+    tipo = models.CharField(max_length=24, choices=TIPOS, default='licencia_medica', verbose_name='Tipo')
     fecha_inicio = models.DateField(verbose_name='Fecha de inicio')
     fecha_termino = models.DateField(verbose_name='Fecha de término')
     archivo = models.FileField(

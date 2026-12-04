@@ -5,16 +5,73 @@
 {% block content %}
 <div class="container-fluid px-0">
     <a class="btn btn-outline-danger mb-3" href="{% url 'voluntarios' %}"><i class="bi bi-arrow-left me-1"></i>Volver al directorio</a>
-    <section class="card shadow-sm border-0">
-        <div class="card-header bg-danger text-white"><span class="small text-white-50">Ficha de voluntario</span><h1 class="h3 mb-0">{{ voluntario.get_full_name|title }}</h1></div>
+    <section class="card shadow-sm border-0 mb-3">
+        <div class="card-header bg-danger text-white"><span class="small text-white-50">Ficha de voluntario</span><h1 class="h3 mb-0">{{ voluntario.nombre_operativo }}</h1></div>
         <div class="card-body">
             <dl class="row mb-0">
-                <dt class="col-sm-4 col-lg-3">N° de registro</dt><dd class="col-sm-8 col-lg-9">{{ voluntario.clave_radial|default:'—' }}</dd>
                 <dt class="col-sm-4 col-lg-3">Compañía</dt><dd class="col-sm-8 col-lg-9">{{ voluntario.compania.nombre }}</dd>
-                <dt class="col-sm-4 col-lg-3">Especialidades operativas</dt>
-                <dd class="col-sm-8 col-lg-9">{% for especialidad in voluntario.especialidades.all %}<span class="badge text-bg-light border me-1">{{ especialidad.nombre }}{% if not especialidad.activa %} (inactiva){% endif %}</span>{% empty %}<span class="text-muted">Sin especialidades registradas.</span>{% endfor %}</dd>
+                {% if puede_ver_rut %}<dt class="col-sm-4 col-lg-3">RUT</dt><dd class="col-sm-8 col-lg-9">{{ voluntario.rut|default:'—' }}</dd>{% endif %}
+                <dt class="col-sm-4 col-lg-3">Estado actual</dt><dd class="col-sm-8 col-lg-9">{% if ultimo_estado %}{{ ultimo_estado.get_estado_display }} desde {{ ultimo_estado.fecha|date:'d/m/Y' }}{% else %}<span class="text-muted">Sin historial registrado</span>{% endif %}</dd>
+                <dt class="col-sm-4 col-lg-3">Especialidades</dt><dd class="col-sm-8 col-lg-9">{% for especialidad in voluntario.especialidades.all %}<span class="badge text-bg-light border me-1">{{ especialidad.nombre }}{% if not especialidad.activa %} (inactiva){% endif %}</span>{% empty %}<span class="text-muted">Sin especialidades registradas.</span>{% endfor %}</dd>
             </dl>
         </div>
     </section>
+
+    <ul class="nav nav-tabs mb-3" role="tablist">
+        <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#historial-voluntario" type="button" role="tab">Estados y cargos</button></li>
+        {% if puede_ver_licencias %}<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#licencias-voluntario" type="button" role="tab">Licencias y permisos</button></li>{% endif %}
+    </ul>
+    <div class="tab-content">
+        <section class="tab-pane fade show active" id="historial-voluntario" role="tabpanel">
+            {% if puede_gestionar %}
+            <div class="row g-3 mb-3">
+                <div class="col-12 col-xl-6"><div class="card h-100"><div class="card-header fw-bold">Registrar cambio de estado</div><div class="card-body">
+                    <p class="small text-muted">Secuencia admitida: Aspirante → Voluntario → Baja. Después de una baja, el reingreso comienza como Aspirante.</p>
+                    <form method="post">{% csrf_token %}<input type="hidden" name="accion" value="estado"><div class="row g-2">
+                        <div class="col-md-5"><label class="form-label" for="{{ estado_form.estado.id_for_label }}">Estado</label>{{ estado_form.estado }}{{ estado_form.estado.errors }}</div>
+                        <div class="col-md-4"><label class="form-label" for="{{ estado_form.fecha.id_for_label }}">Fecha</label>{{ estado_form.fecha }}{{ estado_form.fecha.errors }}</div>
+                        <div class="col-md-3 d-flex align-items-end"><button class="btn btn-danger w-100">Registrar</button></div>
+                        <div class="col-12"><label class="form-label" for="{{ estado_form.motivo.id_for_label }}">Motivo / observación</label>{{ estado_form.motivo }}{{ estado_form.motivo.errors }}</div>
+                    </div></form>
+                </div></div></div>
+                <div class="col-12 col-xl-6"><div class="card h-100"><div class="card-header fw-bold">Registrar cargo</div><div class="card-body">
+                    <p class="small text-muted">Los cargos se guardan aparte y no cambian el estado del voluntario.</p>
+                    <form method="post">{% csrf_token %}<input type="hidden" name="accion" value="cargo"><div class="row g-2">
+                        <div class="col-md-5"><label class="form-label" for="{{ cargo_form.cargo.id_for_label }}">Cargo</label>{{ cargo_form.cargo }}{{ cargo_form.cargo.errors }}</div>
+                        <div class="col-md-3"><label class="form-label" for="{{ cargo_form.fecha_inicio.id_for_label }}">Desde</label>{{ cargo_form.fecha_inicio }}{{ cargo_form.fecha_inicio.errors }}</div>
+                        <div class="col-md-3"><label class="form-label" for="{{ cargo_form.fecha_termino.id_for_label }}">Hasta</label>{{ cargo_form.fecha_termino }}{{ cargo_form.fecha_termino.errors }}</div>
+                        <div class="col-md-1 d-flex align-items-end"><button class="btn btn-danger" aria-label="Guardar cargo"><i class="bi bi-plus-lg"></i></button></div>
+                    </div></form>
+                </div></div></div>
+            </div>
+            {% endif %}
+
+            <div class="row g-3">
+                <div class="col-12 col-xl-6"><section class="card h-100"><div class="card-header fw-bold">Historial de estados</div><div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr><th>Estado</th><th>Fecha</th><th>Motivo</th><th>Registrado por</th></tr></thead><tbody>
+                    {% for estado in historial_estados %}<tr><td>{{ estado.get_estado_display }}</td><td>{{ estado.fecha|date:'d/m/Y' }}</td><td>{{ estado.motivo|default:'—' }}</td><td>{{ estado.registrado_por.nombre_operativo|default:'—' }}</td></tr>{% empty %}<tr><td colspan="4" class="text-center text-muted py-3">Sin cambios de estado.</td></tr>{% endfor %}
+                </tbody></table></div></section></div>
+                <div class="col-12 col-xl-6"><section class="card h-100"><div class="card-header fw-bold">Historial de cargos</div><div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr><th>Cargo</th><th>Desde</th><th>Hasta</th><th>Registrado por</th></tr></thead><tbody>
+                    {% for cargo in historial_cargos %}<tr><td>{{ cargo.cargo }}</td><td>{{ cargo.fecha_inicio|date:'d/m/Y' }}</td><td>{{ cargo.fecha_termino|date:'d/m/Y'|default:'Vigente' }}</td><td>{{ cargo.registrado_por.nombre_operativo|default:'—' }}</td></tr>{% empty %}<tr><td colspan="4" class="text-center text-muted py-3">Sin cargos registrados.</td></tr>{% endfor %}
+                </tbody></table></div></section></div>
+            </div>
+        </section>
+        {% if puede_ver_licencias %}
+        <section class="tab-pane fade" id="licencias-voluntario" role="tabpanel">
+            {% if puede_editar_licencias %}<div class="card mb-3"><div class="card-header fw-bold">Registrar licencia o permiso</div><div class="card-body">
+                <p class="small text-muted">No se registra diagnóstico médico. El archivo adjunto es opcional.</p>
+                <form method="post" enctype="multipart/form-data">{% csrf_token %}<input type="hidden" name="accion" value="licencia"><div class="row g-3 align-items-end">
+                    <div class="col-12 col-md-3"><label class="form-label" for="{{ licencia_form.tipo.id_for_label }}">Tipo</label>{{ licencia_form.tipo }}{{ licencia_form.tipo.errors }}</div>
+                    <div class="col-6 col-md-2"><label class="form-label" for="{{ licencia_form.fecha_inicio.id_for_label }}">Desde</label>{{ licencia_form.fecha_inicio }}{{ licencia_form.fecha_inicio.errors }}</div>
+                    <div class="col-6 col-md-2"><label class="form-label" for="{{ licencia_form.fecha_termino.id_for_label }}">Hasta</label>{{ licencia_form.fecha_termino }}{{ licencia_form.fecha_termino.errors }}</div>
+                    <div class="col-12 col-md-3"><label class="form-label" for="{{ licencia_form.archivo.id_for_label }}">Archivo opcional</label>{{ licencia_form.archivo }}{{ licencia_form.archivo.errors }}</div>
+                    <div class="col-12 col-md-2"><button class="btn btn-danger w-100">Registrar</button></div>
+                </div></form>
+            </div></div>{% endif %}
+            <section class="card"><div class="card-header fw-bold">Licencias y permisos registrados</div><div class="table-responsive"><table class="table table-hover align-middle mb-0"><thead><tr><th>Tipo</th><th>Vigencia</th><th>Estado</th><th>Archivo</th>{% if puede_editar_licencias %}<th></th>{% endif %}</tr></thead><tbody>
+                {% for licencia in licencias %}<tr><td>{{ licencia.get_tipo_display }}</td><td>{{ licencia.fecha_inicio|date:'d/m/Y' }} — {{ licencia.fecha_termino|date:'d/m/Y' }}</td><td>{% if licencia.fecha_inicio <= hoy and licencia.fecha_termino >= hoy %}<span class="badge text-bg-danger">Vigente</span>{% elif licencia.fecha_inicio > hoy %}<span class="badge text-bg-info">Próxima</span>{% else %}<span class="badge text-bg-secondary">Finalizada</span>{% endif %}</td><td>{% if licencia.archivo %}<a class="btn btn-sm btn-outline-danger" href="{% url 'licencia_medica_archivo' licencia.id %}">Descargar</a>{% else %}—{% endif %}</td>{% if puede_editar_licencias %}<td><form method="post" onsubmit="return confirm('¿Eliminar este registro?')">{% csrf_token %}<input type="hidden" name="accion" value="eliminar_licencia"><input type="hidden" name="licencia_id" value="{{ licencia.id }}"><button class="btn btn-sm btn-outline-danger" aria-label="Eliminar"><i class="bi bi-trash"></i></button></form></td>{% endif %}</tr>{% empty %}<tr><td colspan="{% if puede_editar_licencias %}5{% else %}4{% endif %}" class="text-center text-muted py-4">No hay licencias ni permisos registrados.</td></tr>{% endfor %}
+            </tbody></table></div></section>
+        </section>
+        {% endif %}
+    </div>
 </div>
 {% endblock %}

@@ -1,111 +1,19 @@
 {% extends 'base_con_condicion.html' %}
-
 {% block title %}Novedades - {{ block.super }}{% endblock %}
-
 {% block content %}
-<style>
-    .licencia-integrante-wrap { position: relative; }
-    .licencia-integrante-sugerencias { position: absolute; inset: calc(100% + .2rem) 0 auto; z-index: 20; max-height: 16rem; overflow-y: auto; border: 1px solid var(--bs-border-color); border-radius: .5rem; background: var(--bs-body-bg); box-shadow: 0 .5rem 1rem rgba(0,0,0,.15); }
-    .licencia-integrante-opcion { display: block; width: 100%; padding: .55rem .75rem; border: 0; border-bottom: 1px solid var(--bs-border-color); background: transparent; color: var(--bs-body-color); text-align: left; }
-    .licencia-integrante-opcion:hover, .licencia-integrante-opcion:focus { background: var(--bs-tertiary-bg); outline: none; }
-    .licencia-integrante-opcion small { display: block; color: var(--bs-secondary-color); }
-</style>
-<header class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-3 pb-3 mb-4 border-bottom">
-    <div><h1 class="h2 mb-1">Novedades</h1><p class="text-muted mb-0">Gestión y consulta de licencias médicas.</p></div>
+<header class="d-flex justify-content-between align-items-center gap-3 pb-3 mb-4 border-bottom flex-wrap">
+    <div><h1 class="h2 mb-1">Novedades</h1><p class="text-muted mb-0">Avisos dirigidos a tu cuenta.</p></div>
     <a href="{% url 'dashboard' %}" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i>Volver al inicio</a>
 </header>
-
-{% if messages %}{% for message in messages %}<div class="alert alert-{{ message.tags }} alert-dismissible fade show" role="alert">{{ message }}<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Cerrar"></button></div>{% endfor %}{% endif %}
-
-<section id="novedadesLicencias" role="tabpanel">
-    <div class="card shadow-sm">
-            <div class="card-header bg-danger text-white fw-semibold"><i class="bi bi-heart-pulse-fill me-2"></i>Licencias médicas</div>
-            <div class="card-body">
-                {% if puede_editar_novedades %}
-                <form method="post" enctype="multipart/form-data" class="row g-3 mb-4 pb-4 border-bottom">
-                    {% csrf_token %}
-                    <div class="col-12"><label class="form-label" for="{{ form.integrante.id_for_label }}">Integrante</label><div class="licencia-integrante-wrap">{{ form.integrante }}<div class="licencia-integrante-sugerencias" id="integrantesLicenciaSugerencias" role="listbox" hidden></div><div id="integrantesLicenciaFuente" hidden>{% for integrante in form.fields.integrante.queryset %}<span data-nombre="{{ integrante.get_full_name }}" data-clave="{{ integrante.clave_radial }}" data-display="{{ integrante.nombre_operativo }}" data-compania="{{ integrante.compania.nombre }}"></span>{% endfor %}</div></div>{{ form.integrante.errors }}</div>
-                    <div class="col-6"><label class="form-label" for="{{ form.fecha_inicio.id_for_label }}">Desde</label>{{ form.fecha_inicio }}{{ form.fecha_inicio.errors }}</div>
-                    <div class="col-6"><label class="form-label" for="{{ form.fecha_termino.id_for_label }}">Hasta</label>{{ form.fecha_termino }}{{ form.fecha_termino.errors }}</div>
-                    <div class="col-12"><label class="form-label" for="{{ form.archivo.id_for_label }}">Archivo adjunto (opcional)</label>{{ form.archivo }}<div class="form-text">PDF, Word, Excel o imagen; máximo 10 MB.</div>{{ form.archivo.errors }}</div>
-                    <div class="col-12"><button class="btn btn-danger" type="submit"><i class="bi bi-plus-lg me-1"></i>Registrar licencia</button></div>
-                </form>
-                {% endif %}
-                <div class="table-responsive"><table class="table table-hover align-middle mb-0">
-                    <thead><tr><th>Integrante</th><th>Compañía</th><th>Vigencia</th><th>Estado</th>{% if puede_editar_novedades %}<th></th>{% endif %}</tr></thead>
-                    <tbody>
-                        {% for licencia in licencias %}
-                        <tr>
-                            <td>{{ licencia.integrante.nombre_operativo }}{% if licencia.archivo %}<a class="btn btn-sm btn-outline-danger ms-2" href="{% url 'licencia_medica_archivo' licencia.id %}"><i class="bi bi-paperclip me-1"></i>Ver archivo</a>{% endif %}</td><td>{{ licencia.compania.nombre }}</td>
-                            <td>{{ licencia.fecha_inicio|date:'d/m/Y' }} — {{ licencia.fecha_termino|date:'d/m/Y' }}</td>
-                            <td>{% if licencia.fecha_inicio <= hoy and licencia.fecha_termino >= hoy %}<span class="badge bg-danger">Activa</span>{% elif licencia.fecha_inicio > hoy %}<span class="badge bg-info text-dark">Próxima</span>{% else %}<span class="badge bg-secondary">Finalizada</span>{% endif %}</td>
-                            {% if puede_editar_novedades %}<td><form method="post" onsubmit="return confirm('¿Eliminar este registro de licencia?');">{% csrf_token %}<input type="hidden" name="accion" value="eliminar"><input type="hidden" name="licencia_id" value="{{ licencia.id }}"><button class="btn btn-sm btn-outline-danger" type="submit" aria-label="Eliminar licencia"><i class="bi bi-trash"></i></button></form></td>{% endif %}
-                        </tr>
-                        {% empty %}<tr><td colspan="{% if puede_editar_novedades %}5{% else %}4{% endif %}" class="text-center text-muted py-4">No hay licencias registradas.</td></tr>{% endfor %}
-                    </tbody>
-                </table></div>
-                <p class="form-text mt-3 mb-0">El registro solo solicita integrante y fechas; no almacena diagnóstico médico.</p>
-            </div>
+<section class="card shadow-sm"><div class="card-header bg-danger text-white fw-semibold"><i class="bi bi-megaphone-fill me-2"></i>Avisos recibidos</div>
+    <div class="list-group list-group-flush">
+        {% for destinatario in avisos %}
+        <article class="list-group-item p-3">
+            <div class="d-flex justify-content-between gap-3 flex-wrap"><h2 class="h5 mb-1">{{ destinatario.aviso.titulo }}</h2><small class="text-muted">{{ destinatario.aviso.fecha_creacion|date:'d/m/Y H:i' }}</small></div>
+            <p class="mb-1" style="white-space:pre-line">{{ destinatario.aviso.mensaje }}</p>
+            <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap"><small class="text-muted">Enviado por {{ destinatario.aviso.creado_por.nombre_operativo }}</small><a class="btn btn-sm {% if destinatario.leido %}btn-outline-secondary{% else %}btn-danger{% endif %}" href="{% url 'aviso_leer' destinatario.id %}">{% if destinatario.leido %}Ver aviso{% else %}Marcar como leído{% endif %}</a></div>
+        </article>
+        {% empty %}<div class="text-center text-muted py-5"><i class="bi bi-inbox fs-2 d-block mb-2"></i>No tienes avisos todavía.</div>{% endfor %}
     </div>
 </section>
-<script>
-document.addEventListener('DOMContentLoaded', function () {
-    const integranteInput = document.querySelector('[data-integrante-autocomplete]');
-    const sugerencias = document.getElementById('integrantesLicenciaSugerencias');
-    const integrantesFuente = document.querySelectorAll('#integrantesLicenciaFuente [data-nombre]');
-    let opcionActiva = -1;
-
-    if (integranteInput && sugerencias) {
-        const ocultarSugerencias = () => { sugerencias.hidden = true; sugerencias.replaceChildren(); opcionActiva = -1; };
-        const seleccionarIntegrante = (integrante) => {
-            integranteInput.value = integrante.dataset.display;
-            ocultarSugerencias();
-            integranteInput.focus();
-        };
-        const actualizarSugerencias = () => {
-            const consulta = integranteInput.value.trim().toLocaleLowerCase();
-            sugerencias.replaceChildren();
-            opcionActiva = -1;
-            if (consulta.length < 1) { sugerencias.hidden = true; return; }
-            const coincidencias = Array.from(integrantesFuente).filter(item =>
-                item.dataset.nombre.toLocaleLowerCase().includes(consulta) || item.dataset.clave.toLocaleLowerCase().includes(consulta)
-            ).slice(0, 30);
-            coincidencias.forEach((integrante) => {
-                const boton = document.createElement('button');
-                boton.type = 'button';
-                boton.className = 'licencia-integrante-opcion';
-                boton.setAttribute('role', 'option');
-                const nombre = document.createElement('span');
-                nombre.textContent = integrante.dataset.display;
-                const compania = document.createElement('small');
-                compania.textContent = integrante.dataset.compania || '';
-                boton.append(nombre, compania);
-                boton.addEventListener('mousedown', event => event.preventDefault());
-                boton.addEventListener('click', () => seleccionarIntegrante(integrante));
-                sugerencias.appendChild(boton);
-            });
-            sugerencias.hidden = coincidencias.length === 0;
-        };
-        integranteInput.addEventListener('input', actualizarSugerencias);
-        integranteInput.addEventListener('keydown', event => {
-            const opciones = sugerencias.querySelectorAll('.licencia-integrante-opcion');
-            if (event.key === 'Escape') { ocultarSugerencias(); return; }
-            if (!opciones.length) return;
-            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                event.preventDefault();
-                const direccion = event.key === 'ArrowDown' ? 1 : -1;
-                opcionActiva = (opcionActiva + direccion + opciones.length) % opciones.length;
-                opciones.forEach((opcion, indice) => opcion.classList.toggle('active', indice === opcionActiva));
-            } else if (event.key === 'Enter' && opcionActiva >= 0) {
-                event.preventDefault();
-                opciones[opcionActiva].click();
-            }
-        });
-        document.addEventListener('click', event => {
-            if (!event.target.closest('.licencia-integrante-wrap')) ocultarSugerencias();
-        });
-    }
-
-});
-</script>
 {% endblock %}

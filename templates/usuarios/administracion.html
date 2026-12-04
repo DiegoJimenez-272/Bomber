@@ -839,9 +839,20 @@
                             </div>
                         </div>
                         <div class="row g-0 py-2 align-items-center permission-row">
-                            <div class="col-6 px-3"><i class="bi bi-truck-front-fill text-secondary me-2"></i> <strong>Novedades</strong></div>
-                            <div class="col-3 d-flex justify-content-center"><div class="form-check form-switch mb-0 fs-5 view-toggle" title="Permite ver licencias médicas y estado de los carros">{{ rol_form.ver_novedades }}</div></div>
-                            <div class="col-3 d-flex justify-content-center"><div class="form-check form-switch mb-0 fs-5 edit-toggle" title="Permite registrar o eliminar licencias médicas">{{ rol_form.editar_novedades }}</div></div>
+                            <div class="col-6 px-3"><i class="bi bi-megaphone-fill text-secondary me-2"></i> <strong>Novedades (avisos)</strong></div>
+                            <div class="col-3 d-flex justify-content-center"><div class="form-check form-switch mb-0 fs-5 view-toggle" title="Permite consultar los avisos recibidos">{{ rol_form.ver_novedades }}</div></div>
+                            <div class="col-3 d-flex justify-content-center"><span class="text-muted small">—</span></div>
+                        </div>
+                        <div class="row g-0 py-2 border-top align-items-center permission-row">
+                            <div class="col-6 px-3"><i class="bi bi-people-fill text-secondary me-2"></i> <strong>Voluntarios</strong></div>
+                            <div class="col-3 d-flex justify-content-center"><div class="form-check form-switch mb-0 fs-5 view-toggle">{{ rol_form.ver_voluntarios }}</div></div>
+                            <div class="col-3 d-flex justify-content-center"><div class="form-check form-switch mb-0 fs-5 edit-toggle" title="Administrar historial de estados y cargos">{{ rol_form.editar_voluntarios }}</div></div>
+                        </div>
+                        <div class="p-3 border-top small d-flex flex-wrap gap-3">
+                            <label class="form-check"><span class="form-check-label">Ver pestaña Licencias y permisos</span>{{ rol_form.ver_licencias_voluntarios }}</label>
+                            <label class="form-check"><span class="form-check-label">Administrar licencias y permisos</span>{{ rol_form.editar_licencias_voluntarios }}</label>
+                            <label class="form-check"><span class="form-check-label">Ver RUT</span>{{ rol_form.ver_rut_voluntarios }}</label>
+                            <label class="form-check"><span class="form-check-label">Ver inactivos</span>{{ rol_form.ver_voluntarios_inactivos }}</label>
                         </div>
                     </div>
                 </div>
@@ -1037,9 +1048,20 @@
                             </div>
                         </div>
                         <div class="row g-0 py-2 align-items-center permission-row">
-                            <div class="col-6 px-3"><i class="bi bi-truck-front-fill text-secondary me-2"></i> <strong>Novedades</strong></div>
-                            <div class="col-3 d-flex justify-content-center"><div class="form-check form-switch mb-0 fs-5 view-toggle" title="Permite ver licencias médicas y estado de los carros"><input type="checkbox" class="form-check-input mt-0" name="ver_novedades" {% if rol.ver_novedades %}checked{% endif %}></div></div>
-                            <div class="col-3 d-flex justify-content-center"><div class="form-check form-switch mb-0 fs-5 edit-toggle" title="Permite registrar o eliminar licencias médicas"><input type="checkbox" class="form-check-input mt-0" name="editar_novedades" {% if rol.editar_novedades %}checked{% endif %}></div></div>
+                            <div class="col-6 px-3"><i class="bi bi-megaphone-fill text-secondary me-2"></i> <strong>Novedades (avisos)</strong></div>
+                            <div class="col-3 d-flex justify-content-center"><div class="form-check form-switch mb-0 fs-5 view-toggle" title="Permite consultar los avisos recibidos"><input type="checkbox" class="form-check-input mt-0" name="ver_novedades" {% if rol.ver_novedades %}checked{% endif %}></div></div>
+                            <div class="col-3 d-flex justify-content-center"><span class="text-muted small">—</span><input type="hidden" name="editar_novedades" value="{% if rol.editar_novedades %}on{% endif %}"></div>
+                        </div>
+                        <div class="row g-0 py-2 border-top align-items-center permission-row">
+                            <div class="col-6 px-3"><i class="bi bi-people-fill text-secondary me-2"></i> <strong>Voluntarios</strong></div>
+                            <div class="col-3 d-flex justify-content-center"><div class="form-check form-switch mb-0 fs-5 view-toggle"><input type="checkbox" class="form-check-input mt-0" name="ver_voluntarios" {% if rol.ver_voluntarios %}checked{% endif %}></div></div>
+                            <div class="col-3 d-flex justify-content-center"><div class="form-check form-switch mb-0 fs-5 edit-toggle" title="Administrar historial de estados y cargos"><input type="checkbox" class="form-check-input mt-0" name="editar_voluntarios" {% if rol.editar_voluntarios %}checked{% endif %}></div></div>
+                        </div>
+                        <div class="p-3 border-top small d-flex flex-wrap gap-3">
+                            <label class="form-check"><span class="form-check-label">Ver pestaña Licencias y permisos</span><input type="checkbox" class="form-check-input" name="ver_licencias_voluntarios" {% if rol.ver_licencias_voluntarios %}checked{% endif %}></label>
+                            <label class="form-check"><span class="form-check-label">Administrar licencias y permisos</span><input type="checkbox" class="form-check-input" name="editar_licencias_voluntarios" {% if rol.editar_licencias_voluntarios %}checked{% endif %}></label>
+                            <label class="form-check"><span class="form-check-label">Ver RUT</span><input type="checkbox" class="form-check-input" name="ver_rut_voluntarios" {% if rol.ver_rut_voluntarios %}checked{% endif %}></label>
+                            <label class="form-check"><span class="form-check-label">Ver inactivos</span><input type="checkbox" class="form-check-input" name="ver_voluntarios_inactivos" {% if rol.ver_voluntarios_inactivos %}checked{% endif %}></label>
                         </div>
                     </div>
                     </div>

@@ -357,7 +357,7 @@
 
                 {% if request.user.is_authenticated %}
                 <li class="nav-section-label">Personal e instrucción</li>
-                <li class="nav-item"><a href="{% url 'voluntarios' %}" class="nav-link {% if request.resolver_match.url_name == 'voluntarios' or request.resolver_match.url_name == 'voluntario_detalle' %}active{% endif %}"><i class="bi bi-people-fill"></i>Voluntarios</a></li>
+                {% if request.user.is_superuser or request.user.rol.ver_voluntarios %}<li class="nav-item"><a href="{% url 'voluntarios' %}" class="nav-link {% if request.resolver_match.url_name == 'voluntarios' or request.resolver_match.url_name == 'voluntario_detalle' %}active{% endif %}"><i class="bi bi-people-fill"></i>Voluntarios</a></li>{% endif %}
                 {% if request.user.is_superuser or request.user.rol.ver_capacitaciones %}<li class="nav-item"><a href="{% url 'capacitaciones' %}" class="nav-link {% if request.resolver_match.url_name == 'capacitaciones' %}active{% endif %}"><i class="bi bi-mortarboard-fill"></i>Cursos y Capacitaciones</a></li>{% endif %}
                 {% if request.user.is_superuser or request.user.is_staff or request.user.rol.ver_malla_curricular or request.user.rol.editar_malla_curricular %}<li class="nav-item"><a href="{% url 'malla_curricular' %}" class="nav-link {% if request.resolver_match.url_name == 'malla_curricular' %}active{% endif %}"><i class="bi bi-diagram-3-fill"></i>Malla Curricular</a></li>{% endif %}
                 {% if request.user.es_inspector %}<li class="nav-item"><a href="{% url 'inspectores' %}" class="nav-link {% if request.resolver_match.url_name == 'inspectores' %}active{% endif %}"><i class="bi bi-search"></i>Inspectores</a></li>{% endif %}

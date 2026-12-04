@@ -11,11 +11,19 @@
             <h1 class="h2 mb-1">Voluntarios</h1>
             <p class="text-muted mb-0">Directorio de integrantes activos del Cuerpo.</p>
         </div>
-        <form method="get" class="d-flex gap-2" role="search" style="width: min(100%, 420px);">
+        <form method="get" class="d-flex flex-column flex-md-row gap-2" role="search" style="width: min(100%, 720px);">
             <label class="visually-hidden" for="voluntarios-search">Buscar voluntarios</label>
-            <input class="form-control flex-grow-1" style="min-width: 0;" id="voluntarios-search" name="q" type="search" value="{{ busqueda }}" placeholder="N° registro, nombre o compañía">
+            <input class="form-control flex-grow-1" style="min-width: 0;" id="voluntarios-search" name="q" type="search" value="{{ busqueda }}" placeholder="N° registro, nombre o apellido">
+            <label class="visually-hidden" for="filtro-estado-voluntario">Filtrar por estado</label>
+            <select class="form-select" id="filtro-estado-voluntario" name="estado" style="max-width: 180px;">
+                <option value="">Estados activos</option>
+                <option value="aspirante" {% if estado_filtro == 'aspirante' %}selected{% endif %}>Aspirante</option>
+                <option value="voluntario" {% if estado_filtro == 'voluntario' %}selected{% endif %}>Voluntario</option>
+                {% if puede_ver_inactivos %}<option value="baja" {% if estado_filtro == 'baja' %}selected{% endif %}>Baja</option>{% endif %}
+            </select>
             <button class="btn btn-danger flex-shrink-0 text-nowrap" type="submit"><i class="bi bi-search me-1"></i>Buscar</button>
         </form>
+        <a class="btn btn-outline-danger" href="{% url 'voluntarios_exportar_excel' %}?q={{ busqueda|urlencode }}&amp;estado={{ estado_filtro|urlencode }}"><i class="bi bi-file-earmark-excel me-1"></i>Exportar Excel</a>
     </header>
 
     <section class="card shadow-sm border-0">
@@ -25,32 +33,33 @@
         </div>
         <div class="table-responsive">
             <table class="table table-hover align-middle mb-0" data-pagination="off">
-                <thead><tr><th>N° registro</th><th>Voluntario</th><th>Compañía</th><th>Especialidades</th><th></th></tr></thead>
+                <thead><tr><th>Identificación</th>{% if puede_ver_rut %}<th>RUT</th>{% endif %}<th>Compañía</th><th>Estado</th><th>Especialidades</th><th></th></tr></thead>
                 <tbody>
                     {% for voluntario in page_obj %}
                     <tr>
-                        <td>{% if voluntario.clave_radial %}{{ voluntario.clave_radial }}{% else %}<span class="small text-muted">Sin clave radial</span>{% endif %}</td>
-                        <td><a class="fw-semibold text-danger text-decoration-none" href="{% url 'voluntario_detalle' voluntario.id %}">{{ voluntario.get_full_name|title }}</a></td>
+                        <td><a class="fw-semibold text-danger text-decoration-none" href="{% url 'voluntario_detalle' voluntario.id %}">{{ voluntario.nombre_operativo }}</a></td>
+                        {% if puede_ver_rut %}<td>{{ voluntario.rut|default:'—' }}</td>{% endif %}
                         <td>{{ voluntario.compania.nombre }}</td>
+                        <td>{% if voluntario.estado_actual == 'baja' %}<span class="badge text-bg-secondary">Baja</span>{% elif voluntario.estado_actual == 'aspirante' %}<span class="badge text-bg-warning">Aspirante</span>{% elif voluntario.estado_actual == 'voluntario' %}<span class="badge text-bg-success">Voluntario</span>{% else %}<span class="badge text-bg-light">Sin estado</span>{% endif %}</td>
                         <td>{% for especialidad in voluntario.especialidades.all %}<span class="badge text-bg-light border me-1">{{ especialidad.nombre }}</span>{% empty %}<span class="text-muted">—</span>{% endfor %}</td>
                         <td class="text-end"><a class="btn btn-sm btn-outline-danger" href="{% url 'voluntario_detalle' voluntario.id %}">Ver ficha</a></td>
                     </tr>
                     {% empty %}
-                    <tr><td colspan="5" class="text-center text-muted py-4">No se encontraron voluntarios.</td></tr>
+                    <tr><td colspan="{% if puede_ver_rut %}6{% else %}5{% endif %}" class="text-center text-muted py-4">No se encontraron voluntarios.</td></tr>
                     {% endfor %}
                 </tbody>
             </table>
         </div>
-        {% if page_obj.paginator.num_pages > 1 %}
         <div class="card-footer d-flex flex-column flex-sm-row justify-content-between align-items-center gap-2">
             <small class="text-muted">Mostrando {{ page_obj.start_index }}–{{ page_obj.end_index }} de {{ page_obj.paginator.count }} voluntarios</small>
+            {% if page_obj.paginator.num_pages > 1 %}
             <nav aria-label="Paginación de voluntarios"><ul class="pagination pagination-sm mb-0">
-                {% if page_obj.has_previous %}<li class="page-item"><a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if busqueda %}&amp;q={{ busqueda|urlencode }}{% endif %}" aria-label="Anterior">‹</a></li>{% else %}<li class="page-item disabled"><span class="page-link">‹</span></li>{% endif %}
-                {% for num in page_obj.paginator.page_range %}{% if num == page_obj.number %}<li class="page-item active"><span class="page-link">{{ num }}</span></li>{% elif num >= page_obj.number|add:'-2' and num <= page_obj.number|add:'2' %}<li class="page-item"><a class="page-link" href="?page={{ num }}{% if busqueda %}&amp;q={{ busqueda|urlencode }}{% endif %}">{{ num }}</a></li>{% endif %}{% endfor %}
-                {% if page_obj.has_next %}<li class="page-item"><a class="page-link" href="?page={{ page_obj.next_page_number }}{% if busqueda %}&amp;q={{ busqueda|urlencode }}{% endif %}" aria-label="Siguiente">›</a></li>{% else %}<li class="page-item disabled"><span class="page-link">›</span></li>{% endif %}
+                {% if page_obj.has_previous %}<li class="page-item"><a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if busqueda %}&amp;q={{ busqueda|urlencode }}{% endif %}{% if estado_filtro %}&amp;estado={{ estado_filtro|urlencode }}{% endif %}" aria-label="Anterior">‹</a></li>{% else %}<li class="page-item disabled"><span class="page-link">‹</span></li>{% endif %}
+                {% for num in page_obj.paginator.page_range %}{% if num == page_obj.number %}<li class="page-item active"><span class="page-link">{{ num }}</span></li>{% elif num >= page_obj.number|add:'-2' and num <= page_obj.number|add:'2' %}<li class="page-item"><a class="page-link" href="?page={{ num }}{% if busqueda %}&amp;q={{ busqueda|urlencode }}{% endif %}{% if estado_filtro %}&amp;estado={{ estado_filtro|urlencode }}{% endif %}">{{ num }}</a></li>{% endif %}{% endfor %}
+                {% if page_obj.has_next %}<li class="page-item"><a class="page-link" href="?page={{ page_obj.next_page_number }}{% if busqueda %}&amp;q={{ busqueda|urlencode }}{% endif %}{% if estado_filtro %}&amp;estado={{ estado_filtro|urlencode }}{% endif %}" aria-label="Siguiente">›</a></li>{% else %}<li class="page-item disabled"><span class="page-link">›</span></li>{% endif %}
             </ul></nav>
+            {% endif %}
         </div>
-        {% endif %}
     </section>
 </div>
 {% endblock %}
