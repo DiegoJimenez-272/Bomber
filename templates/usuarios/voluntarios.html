@@ -1,0 +1,56 @@
+{% extends 'base_con_condicion.html' %}
+{% load humanize %}
+
+{% block title %}Voluntarios - {{ block.super }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid px-0">
+    <header class="d-flex flex-column flex-md-row justify-content-between align-items-md-end gap-3 border-bottom pb-3 mb-4">
+        <div>
+            <span class="small text-danger fw-bold text-uppercase">Personal e instrucción</span>
+            <h1 class="h2 mb-1">Voluntarios</h1>
+            <p class="text-muted mb-0">Directorio de integrantes activos del Cuerpo.</p>
+        </div>
+        <form method="get" class="d-flex gap-2" role="search">
+            <label class="visually-hidden" for="voluntarios-search">Buscar voluntarios</label>
+            <input class="form-control" id="voluntarios-search" name="q" type="search" value="{{ busqueda }}" placeholder="N° registro, nombre o compañía">
+            <button class="btn btn-danger" type="submit"><i class="bi bi-search me-1"></i>Buscar</button>
+        </form>
+    </header>
+
+    <section class="card shadow-sm border-0">
+        <div class="card-header bg-danger text-white d-flex justify-content-between align-items-center">
+            <strong><i class="bi bi-people-fill me-2"></i>Directorio</strong>
+            <span class="badge text-bg-light">{{ page_obj.paginator.count }} integrantes</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead><tr><th>N° registro</th><th>Voluntario</th><th>Compañía</th><th>Especialidades</th><th></th></tr></thead>
+                <tbody>
+                    {% for voluntario in page_obj %}
+                    <tr>
+                        <td>{{ voluntario.clave_radial|default:'—' }}</td>
+                        <td><a class="fw-semibold text-decoration-none" href="{% url 'voluntario_detalle' voluntario.id %}">{{ voluntario.get_full_name|title }}</a></td>
+                        <td>{{ voluntario.compania.nombre }}</td>
+                        <td>{% for especialidad in voluntario.especialidades.all %}<span class="badge text-bg-light border me-1">{{ especialidad.nombre }}</span>{% empty %}<span class="text-muted">—</span>{% endfor %}</td>
+                        <td class="text-end"><a class="btn btn-sm btn-outline-danger" href="{% url 'voluntario_detalle' voluntario.id %}">Ver ficha</a></td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="5" class="text-center text-muted py-4">No se encontraron voluntarios.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if page_obj.paginator.num_pages > 1 %}
+        <div class="card-footer d-flex flex-column flex-sm-row justify-content-between align-items-center gap-2">
+            <small class="text-muted">Mostrando {{ page_obj.start_index }}–{{ page_obj.end_index }} de {{ page_obj.paginator.count }} voluntarios</small>
+            <nav aria-label="Paginación de voluntarios"><ul class="pagination pagination-sm mb-0">
+                {% if page_obj.has_previous %}<li class="page-item"><a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if busqueda %}&amp;q={{ busqueda|urlencode }}{% endif %}" aria-label="Anterior">‹</a></li>{% else %}<li class="page-item disabled"><span class="page-link">‹</span></li>{% endif %}
+                {% for num in page_obj.paginator.page_range %}{% if num == page_obj.number %}<li class="page-item active"><span class="page-link">{{ num }}</span></li>{% elif num >= page_obj.number|add:'-2' and num <= page_obj.number|add:'2' %}<li class="page-item"><a class="page-link" href="?page={{ num }}{% if busqueda %}&amp;q={{ busqueda|urlencode }}{% endif %}">{{ num }}</a></li>{% endif %}{% endfor %}
+                {% if page_obj.has_next %}<li class="page-item"><a class="page-link" href="?page={{ page_obj.next_page_number }}{% if busqueda %}&amp;q={{ busqueda|urlencode }}{% endif %}" aria-label="Siguiente">›</a></li>{% else %}<li class="page-item disabled"><span class="page-link">›</span></li>{% endif %}
+            </ul></nav>
+        </div>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

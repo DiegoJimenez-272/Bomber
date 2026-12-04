@@ -825,6 +825,9 @@ def estadisticas_operativas_view(request):
             fecha_local = timezone.localtime(fecha)
             emergencias_por_dia_hora[fecha_local.weekday()][fecha_local.hour] += 1
     total_emergencias_heatmap = sum(sum(fila) for fila in emergencias_por_dia_hora)
+    maximo_emergencias_heatmap = max(
+        (max(fila) for fila in emergencias_por_dia_hora), default=0
+    )
 
     despachos_por_carro = list(
         despachos.values('unidad__nombre', 'unidad__compania__nombre')
@@ -1093,7 +1096,15 @@ def estadisticas_operativas_view(request):
         'meses': meses,
         'emergencias_por_mes': agregar_porcentaje([{'label': label, 'value': value} for label, value in zip(meses, emergencias_por_mes)]),
         'emergencias_por_dia_hora': [
-            {'label': dia, 'horas': [{'hora': hora, 'value': total, 'intensidad': round(total / max(max(fila) for fila in emergencias_por_dia_hora), 2) if max(max(fila) for fila in emergencias_por_dia_hora) else 0} for hora, total in enumerate(fila)]}
+            {'label': dia, 'horas': [
+                {
+                    'hora': hora,
+                    'value': total,
+                    'nivel': min(5, (total * 5 + maximo_emergencias_heatmap - 1) // maximo_emergencias_heatmap)
+                    if total and maximo_emergencias_heatmap else 0,
+                }
+                for hora, total in enumerate(fila)
+            ]}
             for dia, fila in zip(['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'], emergencias_por_dia_hora)
         ],
         'total_emergencias_heatmap': total_emergencias_heatmap,
@@ -4683,6 +4694,36 @@ def compania_delete_view(request, compania_id):
         messages.success(request, f'Compañía "{compania.nombre}" eliminada.')
         compania.delete()
     return redirect_to_previous_page(request, reverse('administracion'))
+
+@login_required
+def voluntarios_view(request):
+    voluntarios = Usuario.objects.miembros_activos().exclude(
+        clave_radial__iexact='programador'
+    ).select_related('compania').prefetch_related('especialidades').order_by(
+        'clave_radial', 'apellido', 'nombre'
+    )
+    busqueda = (request.GET.get('q') or '').strip()
+    if busqueda:
+        voluntarios = voluntarios.filter(
+            Q(nombre__icontains=busqueda) | Q(apellido__icontains=busqueda) |
+            Q(clave_radial__icontains=busqueda) | Q(compania__nombre__icontains=busqueda)
+        )
+    page_obj = Paginator(voluntarios, 25).get_page(request.GET.get('page'))
+    return render(request, 'usuarios/voluntarios.html', {
+        'page_obj': page_obj,
+        'busqueda': busqueda,
+    })
+
+
+@login_required
+def voluntario_detalle_view(request, user_id):
+    voluntario = get_object_or_404(
+        Usuario.objects.miembros_activos().exclude(clave_radial__iexact='programador')
+        .select_related('compania').prefetch_related('especialidades'),
+        pk=user_id,
+    )
+    return render(request, 'usuarios/voluntario_detalle.html', {'voluntario': voluntario})
+
 
 @login_required
 def perfil_view(request):

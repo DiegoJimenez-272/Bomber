@@ -1,0 +1,20 @@
+{% extends 'base_con_condicion.html' %}
+
+{% block title %}Ficha de voluntario - {{ block.super }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid px-0">
+    <a class="btn btn-outline-danger mb-3" href="{% url 'voluntarios' %}"><i class="bi bi-arrow-left me-1"></i>Volver al directorio</a>
+    <section class="card shadow-sm border-0">
+        <div class="card-header bg-danger text-white"><span class="small text-white-50">Ficha de voluntario</span><h1 class="h3 mb-0">{{ voluntario.get_full_name|title }}</h1></div>
+        <div class="card-body">
+            <dl class="row mb-0">
+                <dt class="col-sm-4 col-lg-3">N° de registro</dt><dd class="col-sm-8 col-lg-9">{{ voluntario.clave_radial|default:'—' }}</dd>
+                <dt class="col-sm-4 col-lg-3">Compañía</dt><dd class="col-sm-8 col-lg-9">{{ voluntario.compania.nombre }}</dd>
+                <dt class="col-sm-4 col-lg-3">Especialidades operativas</dt>
+                <dd class="col-sm-8 col-lg-9">{% for especialidad in voluntario.especialidades.all %}<span class="badge text-bg-light border me-1">{{ especialidad.nombre }}{% if not especialidad.activa %} (inactiva){% endif %}</span>{% empty %}<span class="text-muted">Sin especialidades registradas.</span>{% endfor %}</dd>
+            </dl>
+        </div>
+    </section>
+</div>
+{% endblock %}

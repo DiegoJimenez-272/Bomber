@@ -186,6 +186,21 @@ class Usuario(AbstractBaseUser, PermissionsMixin):
     def es_programador(self):
         return (self.clave_radial or '').strip().casefold() == 'programador'
 
+    @property
+    def es_directivo_institucional(self):
+        if self.is_superuser:
+            return True
+        nombre = (self.rol.nombre if self.rol_id else '').strip().casefold()
+        nombre = nombre.replace('á', 'a').replace('é', 'e').replace('í', 'i').replace('ó', 'o').replace('ú', 'u')
+        nombre = ' '.join(nombre.replace('-', ' ').replace('.', '').split())
+        return nombre in {
+            'director', 'secretario', 'tesorero', 'superintendente',
+            'vice superintendente', 'vicesuperintendente', 'comandante',
+            '2do comandante', 'segundo comandante', 'secretario general',
+            'tesorero general', 'director de compania',
+            'secretario de compania', 'tesorero de compania',
+        } or nombre.startswith(('director ', 'secretario ', 'tesorero ', 'superintendente ', 'comandante '))
+
     def save(self, *args, **kwargs):
         if self.pk:
             try:

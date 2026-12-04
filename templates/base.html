@@ -128,6 +128,21 @@
         .sidebar .nav-link.active .bi {
             color: var(--bs-primary);
         }
+        .sidebar .nav-section-label {
+            padding: .85rem 1.55rem .3rem;
+            color: var(--text-muted-light);
+            font-size: .67rem;
+            font-weight: 800;
+            letter-spacing: .075em;
+            text-transform: uppercase;
+        }
+        .mobile-register-outgoing {
+            position: fixed;
+            right: 1rem;
+            bottom: calc(5.5rem + env(safe-area-inset-bottom));
+            z-index: 1030;
+            box-shadow: 0 .35rem 1rem rgba(25, 35, 45, .25);
+        }
         .sidebar-footer {
             border-top: 1px solid #dee2e6;
         }
@@ -307,65 +322,48 @@
                 <button type="button" class="btn-close d-lg-none ms-2" id="sidebarCloseBtn" aria-label="Cerrar menú"></button>
             </div>
             <ul class="nav nav-pills flex-column mb-auto mt-2">
+                <li class="nav-section-label">Operación</li>
                 <li class="nav-item"><a href="{% url 'dashboard' %}" class="nav-link {% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}"><i class="bi bi-grid-1x2-fill"></i>Inicio</a></li>
-
-                {% if request.user.is_superuser or request.user.rol.ver_novedades %}
-                <li class="nav-item"><a href="{% url 'novedades' %}" class="nav-link {% if request.resolver_match.url_name == 'novedades' %}active{% endif %}"><i class="bi bi-megaphone-fill"></i>Novedades</a></li>
-                {% endif %}
-                
-                {% if request.user.is_superuser or request.user.rol.ver_resumen_general %}
-                <li class="nav-item"><a href="{% url 'dashboard_summary' %}" class="nav-link {% if request.resolver_match.url_name == 'dashboard_summary' %}active{% endif %}"><i class="bi bi-bar-chart-line-fill"></i>Resumen General</a></li>
-                {% endif %}
-
-                {% if request.user.is_superuser or request.user.rol.ver_estadisticas_operativas %}
-                <li class="nav-item"><a href="{% url 'estadisticas_operativas' %}" class="nav-link {% if request.resolver_match.url_name == 'estadisticas_operativas' %}active{% endif %}"><i class="bi bi-activity"></i>Estadísticas Operativas</a></li>
-                {% endif %}
-                
-                {% if request.user.is_superuser or request.user.rol.ver_documentacion %}
-                <li class="nav-item"><a href="{% url 'documentos' %}" class="nav-link {% if request.resolver_match.url_name == 'documentos' %}active{% endif %}"><i class="bi bi-file-earmark-text-fill"></i>Documentos</a></li>
-                {% endif %}
-                
-                {% if request.user.es_inspector %}
-                <li class="nav-item"><a href="{% url 'inspectores' %}" class="nav-link {% if request.resolver_match.url_name == 'inspectores' %}active{% endif %}"><i class="bi bi-search"></i>Inspectores</a></li>
-                {% endif %}
-                
-                {% if request.user.is_superuser or request.user.rol.ver_escanear_qr %}
-                <li class="nav-item"><a href="{% url 'scan_qr_page' %}" class="nav-link {% if request.resolver_match.url_name == 'scan_qr_page' %}active{% endif %}"><i class="bi bi-qr-code-scan"></i>Escanear QR</a></li>
-                {% endif %}
-                
-                {% if request.user.is_superuser or request.user.rol.ver_inventario %}
-                <li class="nav-item"><a href="{% url 'inventario' %}" class="nav-link {% if request.resolver_match.url_name == 'inventario' %}active{% endif %}"><i class="bi bi-box-seam-fill"></i>Inventario</a></li>
-                {% endif %}
-                
                 {% if request.user.is_superuser or request.user.rol.ver_emergencias or request.user.rol.ver_salidas_terreno %}
                 <li class="nav-item"><a href="{% url 'emergencias' %}" class="nav-link {% if request.resolver_match.url_name == 'emergencias' or request.resolver_match.url_name == 'salidas_terreno' %}active{% endif %}"><i class="bi bi-exclamation-octagon-fill"></i>Emergencias</a></li>
                 {% endif %}
-                
-                {% if request.user.is_superuser or request.user.rol.ver_capacitaciones %}
-                <li class="nav-item"><a href="{% url 'capacitaciones' %}" class="nav-link {% if request.resolver_match.url_name == 'capacitaciones' %}active{% endif %}"><i class="bi bi-mortarboard-fill"></i>Cursos y Capacitaciones</a></li>
+                {% if request.user.is_superuser or request.user.rol.ver_novedades %}
+                <li class="nav-item"><a href="{% url 'novedades' %}" class="nav-link {% if request.resolver_match.url_name == 'novedades' %}active{% endif %}"><i class="bi bi-megaphone-fill"></i>Novedades</a></li>
                 {% endif %}
-                {% if request.user.is_superuser or request.user.is_staff or request.user.rol.ver_malla_curricular or request.user.rol.editar_malla_curricular %}
-                <li class="nav-item"><a href="{% url 'malla_curricular' %}" class="nav-link {% if request.resolver_match.url_name == 'malla_curricular' %}active{% endif %}"><i class="bi bi-diagram-3-fill"></i>Malla Curricular</a></li>
-                {% endif %}
-                
-                {% if request.user.is_superuser or request.user.rol.ver_mantenimientos %}
-                <li class="nav-item"><a href="{% url 'mantenimiento' %}" class="nav-link {% if request.resolver_match.url_name == 'mantenimiento' %}active{% endif %}"><i class="bi bi-wrench-adjustable-circle-fill"></i>Mantenimiento</a></li>
-                {% endif %}
-                
-                {% if request.user.is_superuser or request.user.rol.ver_proyectos %}
-                <li class="nav-item"><a href="{% url 'proyectos' %}" class="nav-link {% if request.resolver_match.url_name == 'proyectos' %}active{% endif %}"><i class="bi bi-graph-up-arrow"></i>Proyectos</a></li>
+                {% if request.user.is_superuser or request.user.rol.ver_escanear_qr %}
+                <li class="nav-item"><a href="{% url 'scan_qr_page' %}" class="nav-link {% if request.resolver_match.url_name == 'scan_qr_page' %}active{% endif %}"><i class="bi bi-qr-code-scan"></i>Escanear QR</a></li>
                 {% endif %}
 
-                {% if request.user.is_superuser or request.user.rol.ver_proyectos %}
-                <li class="nav-item"><a href="{% url 'caja_chica' %}" class="nav-link {% if request.resolver_match.url_name == 'caja_chica' %}active{% endif %}"><i class="bi bi-wallet-fill"></i>Caja</a></li>
+                {% if request.user.is_superuser or request.user.rol.ver_resumen_general or request.user.rol.ver_estadisticas_operativas %}
+                <li class="nav-section-label">Información y reportes</li>
+                {% if request.user.is_superuser or request.user.rol.ver_resumen_general %}<li class="nav-item"><a href="{% url 'dashboard_summary' %}" class="nav-link {% if request.resolver_match.url_name == 'dashboard_summary' %}active{% endif %}"><i class="bi bi-bar-chart-line-fill"></i>Resumen General</a></li>{% endif %}
+                {% if request.user.is_superuser or request.user.rol.ver_estadisticas_operativas %}<li class="nav-item"><a href="{% url 'estadisticas_operativas' %}" class="nav-link {% if request.resolver_match.url_name == 'estadisticas_operativas' %}active{% endif %}"><i class="bi bi-activity"></i>Estadísticas Operativas</a></li>{% endif %}
+                {% endif %}
+
+                {% if request.user.is_superuser or request.user.rol.ver_inventario or request.user.rol.ver_mantenimientos %}
+                <li class="nav-section-label">Material mayor y logística</li>
+                {% if request.user.is_superuser or request.user.rol.ver_inventario %}<li class="nav-item"><a href="{% url 'inventario' %}" class="nav-link {% if request.resolver_match.url_name == 'inventario' %}active{% endif %}"><i class="bi bi-box-seam-fill"></i>Inventario</a></li>{% endif %}
+                {% if request.user.is_superuser or request.user.rol.ver_mantenimientos %}<li class="nav-item"><a href="{% url 'mantenimiento' %}" class="nav-link {% if request.resolver_match.url_name == 'mantenimiento' %}active{% endif %}"><i class="bi bi-wrench-adjustable-circle-fill"></i>Mantenimiento</a></li>{% endif %}
+                {% endif %}
+
+                {% if request.user.is_authenticated %}
+                <li class="nav-section-label">Personal e instrucción</li>
+                <li class="nav-item"><a href="{% url 'voluntarios' %}" class="nav-link {% if request.resolver_match.url_name == 'voluntarios' or request.resolver_match.url_name == 'voluntario_detalle' %}active{% endif %}"><i class="bi bi-people-fill"></i>Voluntarios</a></li>
+                {% if request.user.is_superuser or request.user.rol.ver_capacitaciones %}<li class="nav-item"><a href="{% url 'capacitaciones' %}" class="nav-link {% if request.resolver_match.url_name == 'capacitaciones' %}active{% endif %}"><i class="bi bi-mortarboard-fill"></i>Cursos y Capacitaciones</a></li>{% endif %}
+                {% if request.user.is_superuser or request.user.is_staff or request.user.rol.ver_malla_curricular or request.user.rol.editar_malla_curricular %}<li class="nav-item"><a href="{% url 'malla_curricular' %}" class="nav-link {% if request.resolver_match.url_name == 'malla_curricular' %}active{% endif %}"><i class="bi bi-diagram-3-fill"></i>Malla Curricular</a></li>{% endif %}
+                {% if request.user.es_inspector %}<li class="nav-item"><a href="{% url 'inspectores' %}" class="nav-link {% if request.resolver_match.url_name == 'inspectores' %}active{% endif %}"><i class="bi bi-search"></i>Inspectores</a></li>{% endif %}
+                {% endif %}
+
+                {% if request.user.is_superuser or request.user.es_directivo_institucional %}
+                <li class="nav-section-label">Gestión de la institución</li>
+                {% if request.user.is_superuser or request.user.rol.ver_proyectos %}<li class="nav-item"><a href="{% url 'proyectos' %}" class="nav-link {% if request.resolver_match.url_name == 'proyectos' %}active{% endif %}"><i class="bi bi-graph-up-arrow"></i>Proyectos</a></li>{% endif %}
+                {% if request.user.is_superuser or request.user.rol.ver_documentacion %}<li class="nav-item"><a href="{% url 'documentos' %}" class="nav-link {% if request.resolver_match.url_name == 'documentos' %}active{% endif %}"><i class="bi bi-file-earmark-text-fill"></i>Documentos</a></li>{% endif %}
+                {% if request.user.is_superuser or request.user.rol.ver_caja_chica %}<li class="nav-item"><a href="{% url 'caja_chica' %}" class="nav-link {% if request.resolver_match.url_name == 'caja_chica' %}active{% endif %}"><i class="bi bi-wallet-fill"></i>Caja</a></li>{% endif %}
+                {% if request.user.is_superuser or request.user.rol.ver_avisos %}<li class="nav-item"><a href="{% url 'administracion' %}" class="nav-link {% if request.resolver_match.url_name == 'administracion' %}active{% endif %}"><i class="bi bi-gear-fill"></i>Administración</a></li>{% endif %}
                 {% endif %}
 
                 {% if request.user.es_programador %}
                 <li class="nav-item"><a href="{% url 'reportes_errores' %}" class="nav-link {% if request.resolver_match.url_name == 'reportes_errores' %}active{% endif %}"><i class="bi bi-bug-fill"></i>Seguimiento de errores</a></li>
-                {% endif %}
-                
-                {% if request.user.is_superuser %}
-                <li class="nav-item"><a href="{% url 'administracion' %}" class="nav-link {% if request.resolver_match.url_name == 'administracion' %}active{% endif %}"><i class="bi bi-gear-fill"></i>Administración</a></li>
                 {% endif %}
             </ul>
             <div class="sidebar-footer mt-auto border-top pt-2"> <!-- Pushes content to the bottom and adds a top border -->
@@ -397,6 +395,11 @@
                     </span>
                 </div>
                 <div class="d-flex align-items-center gap-2 gap-sm-3">
+                    {% if user.is_authenticated %}
+                    {% if user.is_superuser or user.rol.editar_emergencias or user.rol.editar_salidas_terreno %}
+                    <a class="btn btn-danger d-none d-lg-inline-flex align-items-center" href="{% url 'registro_operativo' %}"><i class="bi bi-plus-lg me-1"></i>Registrar salida</a>
+                    {% endif %}
+                    {% endif %}
                     {% if user.is_authenticated and user.is_superuser %}
                     <button class="btn btn-light rounded-circle border d-inline-flex align-items-center justify-content-center p-0 text-danger"
                             style="width: 42px; height: 42px;" type="button" data-bs-toggle="modal"
@@ -446,6 +449,11 @@
                     </div>
                 </div>
             </header>
+            {% if user.is_authenticated %}
+            {% if user.is_superuser or user.rol.editar_emergencias or user.rol.editar_salidas_terreno %}
+            <a class="btn btn-danger rounded-pill mobile-register-outgoing d-lg-none" href="{% url 'registro_operativo' %}"><i class="bi bi-plus-lg me-1"></i>Registrar salida</a>
+            {% endif %}
+            {% endif %}
             <!-- Page Content -->
             <div class="page-content">
                 {% block content %}{% endblock %}
