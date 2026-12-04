@@ -4708,7 +4708,7 @@ def voluntarios_view(request):
             Q(nombre__icontains=busqueda) | Q(apellido__icontains=busqueda) |
             Q(clave_radial__icontains=busqueda) | Q(compania__nombre__icontains=busqueda)
         )
-    page_obj = Paginator(voluntarios, 25).get_page(request.GET.get('page'))
+    page_obj = Paginator(voluntarios, 10).get_page(request.GET.get('page'))
     return render(request, 'usuarios/voluntarios.html', {
         'page_obj': page_obj,
         'busqueda': busqueda,
