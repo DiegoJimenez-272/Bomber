@@ -51,7 +51,7 @@
                     <p class="form-text mb-0">Cada carro tiene su propia asistencia. El primero queda como carro principal del registro.</p>
                 </div>
                 <div class="col-12 col-md-6" data-operacion-field="maquinista"><label class="form-label">Maquinista / conductor</label><input type="search" class="form-control form-control-sm mb-2" data-filter-select="id_maquinista" placeholder="Buscar por clave o nombre"><div>{{ form.maquinista }}</div>{{ form.maquinista.errors }}<div class="form-text">Solo voluntarios con especialidad de maquinista habilitado.</div></div>
-                <div class="col-12 col-md-6" data-operacion-field="obac"><label class="form-label">OBAC <span class="text-danger">*</span></label>{{ form.obac }}<input type="search" class="form-control form-control-sm mb-2" data-filter-select="id_obac_voluntario" placeholder="Buscar por clave o nombre">{{ form.obac_voluntario }}{{ form.obac_voluntario.errors }}</div>
+                <div class="col-12 col-md-6" data-operacion-field="obac"><label class="form-label">OBAC (opcional)</label>{{ form.obac }}<input type="search" class="form-control form-control-sm mb-2" data-filter-select="id_obac_voluntario" placeholder="Buscar por clave o nombre">{{ form.obac_voluntario }}{{ form.obac_voluntario.errors }}</div>
 
                 <div class="col-12" data-operacion-field="instituciones_apoyo">
                     <label class="form-label fw-semibold">Apoyo de otras instituciones (opcional)</label>
@@ -264,13 +264,13 @@ document.addEventListener('DOMContentLoaded', function () {
         checklist_json: ['ronda_maquinistas']
     };
     const requiredByType = {
-        emergencia: ['familia_codigo','codigo','fecha_inicio','fecha_termino','hora_despacho','hora_llegada','kilometraje_despacho','kilometraje_llegada','direccion','vehiculo','maquinista','obac','novedades_unidad'],
-        emergencia_vehicular: ['familia_codigo','codigo','fecha_inicio','fecha_termino','hora_despacho','hora_llegada','kilometraje_despacho','kilometraje_llegada','direccion','vehiculo','maquinista','obac','informe','novedades_unidad','lesionados_externos'],
-        servicio_especial: ['codigo','fecha_inicio','fecha_termino','hora_despacho','hora_llegada','kilometraje_despacho','kilometraje_llegada','direccion','vehiculo','maquinista','obac','informe','novedades_unidad','autorizaciones'],
+        emergencia: ['familia_codigo','codigo','fecha_inicio','fecha_termino','hora_despacho','hora_llegada','kilometraje_despacho','kilometraje_llegada','direccion','vehiculo','maquinista','novedades_unidad'],
+        emergencia_vehicular: ['familia_codigo','codigo','fecha_inicio','fecha_termino','hora_despacho','hora_llegada','kilometraje_despacho','kilometraje_llegada','direccion','vehiculo','maquinista','informe','novedades_unidad','lesionados_externos'],
+        servicio_especial: ['codigo','fecha_inicio','fecha_termino','hora_despacho','hora_llegada','kilometraje_despacho','kilometraje_llegada','direccion','vehiculo','maquinista','informe','novedades_unidad','autorizaciones'],
         practica_maquinista: ['fecha_inicio','fecha_termino','hora_despacho','hora_llegada','kilometraje_despacho','kilometraje_llegada','direccion','vehiculo','instructor','novedades_unidad','autorizaciones'],
-        rodaje: ['fecha_inicio','fecha_termino','hora_despacho','hora_llegada','kilometraje_despacho','kilometraje_llegada','direccion','vehiculo','maquinista','obac','informe','novedades_unidad'],
-        se_dirige_6_13: ['fecha_inicio','fecha_termino','hora_despacho','hora_llegada','kilometraje_despacho','kilometraje_llegada','direccion','vehiculo','maquinista','obac','informe','novedades_unidad'],
-        rodaje_6_13: ['fecha_inicio','fecha_termino','hora_despacho','hora_llegada','kilometraje_despacho','kilometraje_llegada','direccion','vehiculo','maquinista','obac','informe','novedades_unidad'],
+        rodaje: ['fecha_inicio','fecha_termino','hora_despacho','hora_llegada','kilometraje_despacho','kilometraje_llegada','direccion','vehiculo','maquinista','informe','novedades_unidad'],
+        se_dirige_6_13: ['fecha_inicio','fecha_termino','hora_despacho','hora_llegada','kilometraje_despacho','kilometraje_llegada','direccion','vehiculo','maquinista','informe','novedades_unidad'],
+        rodaje_6_13: ['fecha_inicio','fecha_termino','hora_despacho','hora_llegada','kilometraje_despacho','kilometraje_llegada','direccion','vehiculo','maquinista','informe','novedades_unidad'],
         combustible_6_14: ['fecha_inicio','hora_despacho','kilometraje_despacho','vehiculo','maquinista','estacion_servicio','combustible_tipo','monto_combustible'],
         ronda_maquinistas: ['vehiculo','maquinista','checklist_json'],
         llegada_cuartel: ['fecha_inicio','direccion','emergencia_activa']

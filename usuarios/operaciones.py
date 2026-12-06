@@ -510,8 +510,6 @@ class RegistroOperativoForm(forms.ModelForm):
                 self.add_error('codigo', 'Selecciona el código de la emergencia.')
             if tipo == 'servicio_especial' and not data.get('codigo'):
                 self.add_error('codigo', 'Selecciona el subtipo de Servicio Especial (10-27).')
-            if tipo in {'emergencia', 'emergencia_vehicular', 'servicio_especial', 'rodaje', 'se_dirige_6_13', 'rodaje_6_13'} and not data.get('obac_voluntario'):
-                self.add_error('obac_voluntario', 'Selecciona el OBAC responsable.')
             if tipo == 'emergencia_vehicular':
                 apoyos_validos = {'municipalidad', 'carabineros', 'ambulancia', 'ruta_5_sur', 'otro_cuerpo', 'otros'}
                 if set(data.get('instituciones_apoyo') or []) - apoyos_validos:
