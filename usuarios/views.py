@@ -10,8 +10,11 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.db import IntegrityError, transaction
 from django.db.models import Sum, Case, When, DecimalField, F, Q, Count, Prefetch, Value, OuterRef, Subquery
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from django.db.models.functions import TruncDay, Concat
 from datetime import datetime, timedelta
+from bisect import bisect_right
+from bisect import bisect_right
 from decimal import Decimal
 from urllib.parse import urlencode
 import json, re
@@ -53,6 +56,239 @@ def _ordenar_voluntarios(voluntarios):
             (usuario.clave_radial or '').casefold(),
         ),
     )
+
+
+def _catalogo_abonable(categoria, codigo, default=True):
+    if not codigo:
+        return default
+    elemento = CatalogoAdministrable.objects.filter(categoria=categoria, codigo=codigo).values_list('abonable', flat=True).first()
+    return default if elemento is None else elemento
+
+
+def _convocados_de_companias(compania_ids, asistentes=()):
+    ids = set(Usuario.objects.filter(is_active=True, compania_id__in=set(compania_ids)).values_list('pk', flat=True)) if compania_ids else set()
+    ids.update(int(pk) for pk in asistentes if pk)
+    return ids
+
+
+def _registrar_convocados_emergencia(emergencia, reemplazar=False):
+    unidades = list(emergencia.unidades_asistencia.select_related('unidad').all())
+    compania_ids = {detalle.unidad.compania_id for detalle in unidades if detalle.unidad.compania_id}
+    asistentes = set(emergencia.asistentes.values_list('pk', flat=True))
+    for detalle in unidades:
+        asistentes.update(detalle.asistentes.values_list('pk', flat=True))
+    compania_ids.update(Usuario.objects.filter(pk__in=asistentes).exclude(compania_id__isnull=True).values_list('compania_id', flat=True))
+    ids = _convocados_de_companias(compania_ids, asistentes)
+    ya_tiene_convocados = emergencia.convocados.exists()
+    if reemplazar or not ya_tiene_convocados:
+        emergencia.convocados.set(ids)
+    else:
+        # La nómina convocada es una foto del día del registro. Al editar una
+        # emergencia no se debe sumar toda la dotación actual de la compañía.
+        emergencia.convocados.add(*asistentes)
+
+
+def _registrar_convocados_salida(salida, reemplazar=False):
+    compania_ids = set(salida.unidades.exclude(compania_id__isnull=True).values_list('compania_id', flat=True))
+    asistentes = set(SalidaTerrenoUnidad.objects.filter(salida=salida).values_list('asistentes__pk', flat=True))
+    asistentes.discard(None)
+    if salida.personal_a_cargo_id:
+        asistentes.add(salida.personal_a_cargo_id)
+    compania_ids.update(Usuario.objects.filter(pk__in=asistentes).exclude(compania_id__isnull=True).values_list('compania_id', flat=True))
+    ids = _convocados_de_companias(compania_ids, asistentes)
+    ya_tiene_convocados = salida.convocados.exists()
+    if reemplazar or not ya_tiene_convocados:
+        salida.convocados.set(ids)
+    else:
+        salida.convocados.add(*asistentes)
+
+
+def _categoria_abono(codigo='', tipo='', curso_malla=False, malla=''):
+    clave = (codigo or '').strip().casefold()
+    if curso_malla or (tipo or '').strip().casefold() in {'curso', 'cursos'} and malla and malla != 'Otros':
+        return 'cursos_malla'
+    familia = re.search(r'\b10-(\d+)\b', clave)
+    if familia:
+        numero = int(familia.group(1))
+        if 0 <= numero <= 14:
+            return 'emergencias'
+        if numero in {20, 21, 26, 28, 29, 30}:
+            return 'citaciones'
+    mapa_claves = {
+        22: 'reuniones', 23: 'ejercicios', 24: 'academias',
+        25: 'campanas', 27: 'servicios_especiales',
+    }
+    if familia and numero in mapa_claves:
+        return mapa_claves[numero]
+    if clave in {'10-20', '10-21', '10-26', '10-28', '10-29', '10-30'}:
+        return 'citaciones'
+    if clave in {'10-22', '10-23', '10-24', '10-25', '10-27'}:
+        return {'10-22': 'reuniones', '10-23': 'ejercicios', '10-24': 'academias', '10-25': 'campanas', '10-27': 'servicios_especiales'}[clave]
+    tipo_normalizado = (tipo or '').strip().casefold()
+    if tipo_normalizado in {'reunión', 'reunion', 'reuniones'}:
+        return 'reuniones'
+    if tipo_normalizado in {'ejercicio de compañía', 'ejercicio de compania', 'ejercicio', 'ejercicios'}:
+        return 'ejercicios'
+    if tipo_normalizado in {'academia', 'academias'}:
+        return 'academias'
+    if tipo_normalizado in {'campaña económica', 'campana economica', 'campaña', 'campana', 'campañas', 'campanas'}:
+        return 'campanas'
+    if tipo_normalizado in {'servicio_especial', 'servicio especial'}:
+        return 'servicios_especiales'
+    if tipo_normalizado in {'combustible_6_14', 'se_dirige_6_13', 'rodaje', 'rodaje_6_13', 'salida', 'salida_terreno', 'salida a terreno'}:
+        return 'salidas_terreno'
+    if tipo_normalizado in {'charla', 'charlas'}:
+        return 'charlas'
+    if tipo_normalizado in {'curso', 'cursos'} and (curso_malla or malla):
+        return 'cursos_malla'
+    return 'otros'
+
+
+def _fecha_local_abono(valor):
+    if not valor:
+        return None
+    return timezone.localtime(valor).date() if timezone.is_aware(valor) else valor.date()
+
+
+def _construir_eventos_abono(fecha_inicio=None, fecha_fin=None):
+    eventos = []
+    usuarios_por_compania = {}
+    compania_por_usuario = {}
+    for usuario_id, compania_id in Usuario.objects.filter(is_active=True, compania__isnull=False).values_list('pk', 'compania_id'):
+        usuarios_por_compania.setdefault(compania_id, set()).add(usuario_id)
+        compania_por_usuario[usuario_id] = compania_id
+
+    def convocados_de_companias(compania_ids, asistentes):
+        resultado = set(asistentes)
+        for compania_id in compania_ids:
+            resultado.update(usuarios_por_compania.get(compania_id, set()))
+        return resultado
+
+    actividades = Capacitacion.objects.select_related('curso_malla').prefetch_related(
+        'asistentes', 'companias_invitadas', 'convocados',
+    )
+    if fecha_inicio:
+        actividades = actividades.filter(fecha_inicio__date__gte=fecha_inicio)
+    if fecha_fin:
+        actividades = actividades.filter(fecha_inicio__date__lte=fecha_fin)
+    for actividad in actividades:
+        fecha = _fecha_local_abono(actividad.fecha_inicio)
+        if not fecha:
+            continue
+        asistentes = set(actividad.asistentes.values_list('pk', flat=True))
+        convocados = set(actividad.convocados.values_list('pk', flat=True))
+        companias = set(actividad.companias_invitadas.values_list('pk', flat=True))
+        if not convocados:
+            convocados = convocados_de_companias(companias, asistentes)
+        else:
+            convocados.update(asistentes)
+        categoria = _categoria_abono(
+            codigo=actividad.clave_citacion_curso,
+            tipo=actividad.tipo_actividad,
+            curso_malla=bool(actividad.curso_malla_id),
+            malla=actividad.malla,
+        )
+        eventos.append({
+            'id': f'actividad:{actividad.pk}', 'fecha': fecha,
+            'nombre': actividad.nombre, 'codigo': actividad.clave_citacion_curso or '',
+            'categoria': categoria, 'convocados': convocados, 'asistentes': asistentes,
+            'abonable': bool(actividad.abonable_al_registrar), 'tipo': actividad.get_tipo_actividad_display(),
+        })
+
+    emergencias = Emergencia.objects.prefetch_related(
+        'asistentes', 'convocados', 'unidades_asistencia__asistentes', 'unidades_asistencia__unidad',
+    )
+    if fecha_inicio:
+        emergencias = emergencias.filter(fecha_hora_alarma__date__gte=fecha_inicio)
+    if fecha_fin:
+        emergencias = emergencias.filter(fecha_hora_alarma__date__lte=fecha_fin)
+    for emergencia in emergencias:
+        fecha = _fecha_local_abono(emergencia.fecha_hora_alarma)
+        if not fecha:
+            continue
+        asistentes = set(emergencia.asistentes.values_list('pk', flat=True))
+        companias = set()
+        for detalle in emergencia.unidades_asistencia.all():
+            if detalle.unidad.compania_id:
+                companias.add(detalle.unidad.compania_id)
+            asistentes.update(detalle.asistentes.values_list('pk', flat=True))
+        convocados = set(emergencia.convocados.values_list('pk', flat=True))
+        if not convocados:
+            companias.update(compania_por_usuario[usuario_id] for usuario_id in asistentes if usuario_id in compania_por_usuario)
+            convocados = convocados_de_companias(companias, asistentes)
+        else:
+            convocados.update(asistentes)
+        categoria_emergencia = _categoria_abono(codigo=emergencia.tipo)
+        eventos.append({
+            'id': f'emergencia:{emergencia.pk}', 'fecha': fecha,
+            'nombre': emergencia.get_tipo_display() or emergencia.tipo,
+            'codigo': emergencia.tipo or '', 'categoria': categoria_emergencia,
+            'convocados': convocados, 'asistentes': asistentes, 'abonable': True,
+            'tipo': 'Emergencia', 'es_emergencia': True,
+        })
+
+    salidas = SalidaTerreno.objects.prefetch_related(
+        'unidades__compania', 'asistencias_unidades__asistentes', 'convocados',
+    )
+    if fecha_inicio:
+        salidas = salidas.filter(fecha_hora_salida__date__gte=fecha_inicio)
+    if fecha_fin:
+        salidas = salidas.filter(fecha_hora_salida__date__lte=fecha_fin)
+    salidas = list(salidas)
+    registros_por_salida = {}
+    salida_ids = [salida.pk for salida in salidas]
+    for registro in RegistroOperativo.objects.filter(salida_terreno_id__in=salida_ids).prefetch_related('asistentes').order_by('-creado_en', '-pk'):
+        registros_por_salida.setdefault(registro.salida_terreno_id, registro)
+    for salida in salidas:
+        fecha = _fecha_local_abono(salida.fecha_hora_salida)
+        if not fecha:
+            continue
+        registro = registros_por_salida.get(salida.pk)
+        asistentes = set()
+        companias = set()
+        for detalle in salida.asistencias_unidades.all():
+            asistentes.update(detalle.asistentes.values_list('pk', flat=True))
+        for unidad in salida.unidades.all():
+            if unidad.compania_id:
+                companias.add(unidad.compania_id)
+        if salida.personal_a_cargo_id:
+            asistentes.add(salida.personal_a_cargo_id)
+        if registro and registro.maquinista_id:
+            asistentes.add(registro.maquinista_id)
+        if registro:
+            asistentes.update(registro.asistentes.values_list('pk', flat=True))
+        categoria = _categoria_abono(
+            codigo=registro.codigo if registro else '',
+            tipo=registro.tipo if registro else 'salida_terreno',
+        )
+        convocados = set(salida.convocados.values_list('pk', flat=True))
+        if not convocados:
+            companias.update(compania_por_usuario[usuario_id] for usuario_id in asistentes if usuario_id in compania_por_usuario)
+            convocados = convocados_de_companias(companias, asistentes)
+        else:
+            convocados.update(asistentes)
+        eventos.append({
+            'id': f'salida:{salida.pk}', 'fecha': fecha,
+            'nombre': salida.motivo or 'Salida a terreno',
+            'codigo': (registro.codigo or '') if registro else '',
+            'categoria': categoria, 'convocados': convocados, 'asistentes': asistentes,
+            'abonable': bool(registro.abonable_al_registrar if registro else salida.abonable_al_registrar),
+            'tipo': registro.get_tipo_display() if registro else 'Salida a terreno',
+        })
+    eventos.sort(key=lambda evento: (evento['fecha'], evento['id']), reverse=True)
+    return eventos
+
+
+def _rut_abono_parcial(rut):
+    texto = (rut or '').strip()
+    if not texto:
+        return 'Sin RUT'
+    rut_normalizado = ''.join(caracter for caracter in texto.upper() if caracter.isdigit() or caracter == 'K')
+    if len(rut_normalizado) < 2:
+        return '•' * len(rut_normalizado)
+    cuerpo, verificador = rut_normalizado[:-1], rut_normalizado[-1]
+    inicio = cuerpo[:2] if len(cuerpo) >= 8 else cuerpo[:1]
+    return f'{inicio}.***.***-{verificador}'
 
 
 def redirect_to_previous_page(request, fallback):
@@ -3121,6 +3357,7 @@ def emergencias_view(request):
                     emergencia.save()
                     form.save_m2m()
                     form.save_unit_attendance(emergencia)
+                    _registrar_convocados_emergencia(emergencia, reemplazar=True)
                     form.save_operational_record(emergencia, request.user)
                 messages.success(request, f'Emergencia "{emergencia.get_tipo_display()}" registrada exitosamente.')
                 return redirect_to_previous_page(request, reverse('emergencias'))
@@ -3414,6 +3651,7 @@ def emergencia_edit_view(request, emergencia_id):
                 emergencia.save()
                 form.save_m2m()
                 form.save_unit_attendance(emergencia)
+                _registrar_convocados_emergencia(emergencia)
                 form.save_operational_record(emergencia, request.user)
             messages.success(request, f'Emergencia "{emergencia.get_tipo_display()}" actualizada exitosamente.')
             return redirect(f'{reverse("emergencias")}?vista=emergencias')
@@ -3624,11 +3862,25 @@ def capacitaciones_view(request):
         if form.is_valid():
             capacitacion = form.save(commit=False)
             capacitacion.creado_por = request.user
+            if capacitacion.tipo_actividad == 'Curso' and capacitacion.curso_malla_id:
+                capacitacion.abonable_al_registrar = capacitacion.curso_malla.abonable
+            elif capacitacion.clave_citacion_curso:
+                capacitacion.abonable_al_registrar = _catalogo_abonable('clave_citacion', capacitacion.clave_citacion_curso)
+            else:
+                capacitacion.abonable_al_registrar = _catalogo_abonable('tipo_actividad', capacitacion.tipo_actividad)
             capacitacion.save()
             form.save_m2m()
 
             enviar_invitacion = request.POST.get('enviar_invitacion') == 'on'
             audiencia = request.POST.get('audiencia', 'general')
+            if audiencia == 'especificos':
+                convocados_ids = set(capacitacion.asistentes.values_list('pk', flat=True))
+            else:
+                convocados_ids = _convocados_de_companias(
+                    capacitacion.companias_invitadas.values_list('pk', flat=True),
+                    capacitacion.asistentes.values_list('pk', flat=True) if not capacitacion.companias_invitadas.exists() else (),
+                )
+            capacitacion.convocados.set(convocados_ids)
             if enviar_invitacion:
                 if audiencia == 'general':
                     usuarios_a_notificar = Usuario.objects.filter(
@@ -3717,145 +3969,64 @@ def capacitaciones_view(request):
     usuarios_info = list(Usuario.objects.miembros_activos().values('id', 'compania_id'))
     usuarios_companias = {u['id']: u['compania_id'] for u in usuarios_info}
 
-    # --- Lógica de Lista de Abono (Asistencias) ---
-    from django.db.models import Count
-    fecha_inicio_filtro = request.GET.get('fecha_inicio', '')
-    fecha_fin_filtro = request.GET.get('fecha_fin', '')
+    # --- Lista de Abono (asistencia y abono) ---
+    hoy_abono = timezone.localdate()
+    periodo_abono_filtro = request.GET.get('periodo_abono', 'anio')
+    if periodo_abono_filtro not in {'anio', 'historico'}:
+        periodo_abono_filtro = 'anio'
+    fecha_inicio_solicitada = parse_date(request.GET.get('fecha_inicio', ''))
+    fecha_fin_solicitada = parse_date(request.GET.get('fecha_fin', ''))
+    fecha_inicio_filtro = fecha_inicio_solicitada.isoformat() if fecha_inicio_solicitada else ''
+    fecha_fin_filtro = fecha_fin_solicitada.isoformat() if fecha_fin_solicitada else ''
+    if periodo_abono_filtro == 'anio':
+        fecha_inicio_filtro = fecha_inicio_filtro or f'{hoy_abono.year}-01-01'
+        fecha_fin_filtro = fecha_fin_filtro or hoy_abono.isoformat()
     compania_filtro = request.GET.get('compania', '')
+    estado_abono_filtro = request.GET.get('estado_abono', '')
+    busqueda_abono_filtro = request.GET.get('buscar_abono', '').strip()
+    rol_nombre_abono = getattr(getattr(request.user, 'rol', None), 'nombre', '').strip().casefold()
+    puede_ver_rut_abono = bool(
+        request.user.is_superuser or request.user.is_staff or
+        rol_nombre_abono in {'admin', 'administrador'} or
+        (getattr(request.user, 'rol', None) and request.user.rol.ver_rut_voluntarios)
+    )
 
     usuarios_abono = Usuario.objects.miembros_activos().select_related('compania')
-    if compania_filtro:
-        if compania_filtro.isdigit():
-            usuarios_abono = usuarios_abono.filter(compania_id=compania_filtro)
+    detalle_usuario_id = request.GET.get('detalle_usuario', '')
+    if detalle_usuario_id.isdigit():
+        usuarios_abono = usuarios_abono.filter(pk=detalle_usuario_id)
+    if compania_filtro and compania_filtro.isdigit():
+        usuarios_abono = usuarios_abono.filter(compania_id=compania_filtro)
 
-    estado_abono_filtro = request.GET.get('estado_abono', '')
-    puede_ver_rut_abono = request.user.is_superuser or bool(getattr(request.user, 'rol', None) and request.user.rol.ver_rut_voluntarios)
     estado_abono_actual = EstadoVoluntario.objects.filter(voluntario_id=OuterRef('pk')).order_by('-fecha', '-creado_en', '-id').values('estado')[:1]
-    lista_abono = usuarios_abono.annotate(estado_actual=Subquery(estado_abono_actual)).order_by('nombre')
+    lista_abono = usuarios_abono.annotate(estado_actual=Subquery(estado_abono_actual)).order_by('apellido', 'nombre')
     if estado_abono_filtro in {'aspirante', 'voluntario'}:
         lista_abono = lista_abono.filter(estado_actual=estado_abono_filtro)
+    if busqueda_abono_filtro:
+        busqueda_q = Q()
+        for palabra in busqueda_abono_filtro.split():
+            coincidencia_palabra = Q(nombre__icontains=palabra) | Q(apellido__icontains=palabra) | Q(clave_radial__icontains=palabra)
+            if puede_ver_rut_abono:
+                coincidencia_palabra |= Q(rut__icontains=palabra)
+            busqueda_q &= coincidencia_palabra
+        lista_abono = lista_abono.filter(busqueda_q)
     filas_abono = list(lista_abono)
     ids_abono = {usuario.pk for usuario in filas_abono}
 
-    # Los conteos se consultan por separado para evitar que las múltiples
-    # relaciones M2M de cursos, emergencias y salidas formen un join gigante
-    # que haga que MySQL agote su espacio temporal.
+    categorias_abono = (
+        'emergencias', 'citaciones', 'reuniones', 'ejercicios', 'academias', 'campanas',
+        'servicios_especiales', 'cursos_malla', 'salidas_terreno', 'charlas', 'otros',
+    )
     conteos_abono = {
-        usuario_id: {
-            'total_cursos': 0,
-            'total_reuniones': 0,
-            'total_ejercicios_compania': 0,
-            'total_campanas_economicas': 0,
-            'total_charlas': 0,
-            'total_otros': 0,
-            'total_actividades': 0,
-            'emergencias': set(),
-            'salidas': set(),
-        }
+        usuario_id: {**{categoria: set() for categoria in categorias_abono}, 'total_abono': set()}
         for usuario_id in ids_abono
     }
-    if ids_abono:
-        actividades_abono = Capacitacion.objects.exclude(tipo_actividad='Visita')
-        if fecha_inicio_filtro:
-            actividades_abono = actividades_abono.filter(fecha_inicio__gte=fecha_inicio_filtro)
-        if fecha_fin_filtro:
-            actividades_abono = actividades_abono.filter(fecha_inicio__lte=f"{fecha_fin_filtro} 23:59:59")
-        for usuario_id, _actividad_id, tipo_actividad in actividades_abono.filter(
-            asistentes__id__in=ids_abono
-        ).values_list('asistentes__id', 'id', 'tipo_actividad').distinct().iterator():
-            conteos = conteos_abono[usuario_id]
-            conteos['total_actividades'] += 1
-            categoria = {
-                'Curso': 'total_cursos',
-                'Reunión': 'total_reuniones',
-                'Ejercicio de compañía': 'total_ejercicios_compania',
-                'Campaña económica': 'total_campanas_economicas',
-                'Charla': 'total_charlas',
-                'Otro': 'total_otros',
-            }.get(tipo_actividad)
-            if categoria:
-                conteos[categoria] += 1
-
-        emergencias_abono = Emergencia.objects.all()
-        if fecha_inicio_filtro:
-            emergencias_abono = emergencias_abono.filter(fecha_hora_alarma__gte=fecha_inicio_filtro)
-        if fecha_fin_filtro:
-            emergencias_abono = emergencias_abono.filter(fecha_hora_alarma__lte=f"{fecha_fin_filtro} 23:59:59")
-        asistencias_directas = emergencias_abono.filter(asistentes__id__in=ids_abono).values_list(
-            'id', 'asistentes__id'
-        ).distinct().iterator()
-        for emergencia_id, usuario_id in asistencias_directas:
-            conteos_abono[usuario_id]['emergencias'].add(emergencia_id)
-        asistencias_por_unidad = EmergenciaUnidad.objects.filter(
-            emergencia__in=emergencias_abono,
-            asistentes__id__in=ids_abono,
-        ).values_list('emergencia_id', 'asistentes__id').distinct().iterator()
-        for emergencia_id, usuario_id in asistencias_por_unidad:
-            conteos_abono[usuario_id]['emergencias'].add(emergencia_id)
-
-        salidas_abono = SalidaTerreno.objects.all()
-        if fecha_inicio_filtro:
-            salidas_abono = salidas_abono.filter(fecha_hora_salida__gte=fecha_inicio_filtro)
-        if fecha_fin_filtro:
-            salidas_abono = salidas_abono.filter(fecha_hora_salida__lte=f"{fecha_fin_filtro} 23:59:59")
-        asistencias_salidas = SalidaTerrenoUnidad.objects.filter(
-            salida__in=salidas_abono,
-            asistentes__id__in=ids_abono,
-        ).values_list('salida_id', 'asistentes__id').distinct().iterator()
-        for salida_id, usuario_id in asistencias_salidas:
-            conteos_abono[usuario_id]['salidas'].add(salida_id)
-        salidas_a_cargo = salidas_abono.filter(personal_a_cargo_id__in=ids_abono).values_list(
-            'id', 'personal_a_cargo_id'
-        ).iterator()
-        for salida_id, usuario_id in salidas_a_cargo:
-            conteos_abono[usuario_id]['salidas'].add(salida_id)
-
-    for usuario in filas_abono:
-        conteos = conteos_abono[usuario.pk]
-        usuario.total_cursos = conteos['total_cursos']
-        usuario.total_reuniones = conteos['total_reuniones']
-        usuario.total_ejercicios_compania = conteos['total_ejercicios_compania']
-        usuario.total_campanas_economicas = conteos['total_campanas_economicas']
-        usuario.total_charlas = conteos['total_charlas']
-        usuario.total_otros = conteos['total_otros']
-        usuario.total_emergencias = len(conteos['emergencias'])
-        usuario.total_salidas_terreno = len(conteos['salidas'])
-        usuario.total_general = (
-            conteos['total_actividades'] + usuario.total_emergencias + usuario.total_salidas_terreno
-        )
-
-    eventos_convocados = []
-    companias_abono = {usuario.compania_id for usuario in filas_abono if usuario.compania_id}
-    filtro_eventos_cap = Q()
-    filtro_eventos_em = Q()
-    filtro_eventos_salida = Q()
-    if fecha_inicio_filtro:
-        filtro_eventos_cap &= Q(fecha_inicio__date__gte=fecha_inicio_filtro)
-        filtro_eventos_em &= Q(fecha_hora_alarma__date__gte=fecha_inicio_filtro)
-        filtro_eventos_salida &= Q(fecha_hora_salida__date__gte=fecha_inicio_filtro)
-    if fecha_fin_filtro:
-        filtro_eventos_cap &= Q(fecha_inicio__date__lte=fecha_fin_filtro)
-        filtro_eventos_em &= Q(fecha_hora_alarma__date__lte=fecha_fin_filtro)
-        filtro_eventos_salida &= Q(fecha_hora_salida__date__lte=fecha_fin_filtro)
-    eventos_convocados.extend(
-        ('actividad', actividad.pk, timezone.localtime(actividad.fecha_inicio).date() if timezone.is_aware(actividad.fecha_inicio) else actividad.fecha_inicio.date(), set(actividad.companias_invitadas.values_list('id', flat=True)), set(actividad.asistentes.values_list('id', flat=True)))
-        for actividad in Capacitacion.objects.filter(filtro_eventos_cap, companias_invitadas__id__in=companias_abono).exclude(tipo_actividad='Visita').distinct().prefetch_related('companias_invitadas', 'asistentes')
-    )
-    for emergencia in Emergencia.objects.filter(filtro_eventos_em, unidades_asistencia__unidad__compania_id__in=companias_abono).distinct().prefetch_related('asistentes', 'unidades_asistencia__asistentes', 'unidades_asistencia__unidad'):
-        companias_evento = {unidad.unidad.compania_id for unidad in emergencia.unidades_asistencia.all() if unidad.unidad.compania_id}
-        asistentes_evento = set(emergencia.asistentes.values_list('id', flat=True))
-        for unidad in emergencia.unidades_asistencia.all():
-            asistentes_evento.update(unidad.asistentes.values_list('id', flat=True))
-        if emergencia.fecha_hora_alarma:
-            eventos_convocados.append(('emergencia', emergencia.pk, timezone.localtime(emergencia.fecha_hora_alarma).date() if timezone.is_aware(emergencia.fecha_hora_alarma) else emergencia.fecha_hora_alarma.date(), companias_evento, asistentes_evento))
-    for salida in SalidaTerreno.objects.filter(filtro_eventos_salida, unidades__compania_id__in=companias_abono).distinct().prefetch_related('asistencias_unidades__asistentes', 'unidades'):
-        companias_evento = {unidad.compania_id for unidad in salida.unidades.all() if unidad.compania_id}
-        asistentes_evento = set()
-        for unidad in salida.asistencias_unidades.all():
-            asistentes_evento.update(unidad.asistentes.values_list('id', flat=True))
-        if salida.personal_a_cargo_id:
-            asistentes_evento.add(salida.personal_a_cargo_id)
-        eventos_convocados.append(('salida', salida.pk, timezone.localtime(salida.fecha_hora_salida).date() if timezone.is_aware(salida.fecha_hora_salida) else salida.fecha_hora_salida.date(), companias_evento, asistentes_evento))
+    eventos_abono = _construir_eventos_abono(fecha_inicio_filtro or None, fecha_fin_filtro or None)
+    for evento in eventos_abono:
+        for usuario_id in evento['asistentes'] & ids_abono:
+            conteos_abono[usuario_id][evento['categoria']].add(evento['id'])
+            if evento.get('es_emergencia') or evento['abonable']:
+                conteos_abono[usuario_id]['total_abono'].add(evento['id'])
 
     historiales = {usuario_id: [] for usuario_id in ids_abono}
     for cambio in EstadoVoluntario.objects.filter(voluntario_id__in=ids_abono).order_by('voluntario_id', 'fecha', 'creado_en', 'id'):
@@ -3863,33 +4034,64 @@ def capacitaciones_view(request):
     licencias_abono = {usuario_id: [] for usuario_id in ids_abono}
     for integrante_id, inicio, termino in LicenciaMedica.objects.filter(integrante_id__in=ids_abono).values_list('integrante_id', 'fecha_inicio', 'fecha_termino'):
         licencias_abono[integrante_id].append((inicio, termino))
+
     for usuario in filas_abono:
         estados = historiales[usuario.pk]
         convocados_por_estado = {'aspirante': 0, 'voluntario': 0}
         asistidos_por_estado = {'aspirante': 0, 'voluntario': 0}
-        for _, _, fecha_evento, companias_evento, asistentes_evento in eventos_convocados:
-            if usuario.compania_id not in companias_evento:
+        fechas_estado = [cambio.fecha for cambio in estados]
+        for evento in eventos_abono:
+            if usuario.pk not in evento['convocados']:
                 continue
-            if (fecha_inicio_filtro and fecha_evento.isoformat() < fecha_inicio_filtro) or (fecha_fin_filtro and fecha_evento.isoformat() > fecha_fin_filtro):
-                continue
-            estado_evento = None
-            for cambio in estados:
-                if cambio.fecha <= fecha_evento:
-                    estado_evento = cambio.estado
-                else:
-                    break
+            fecha_evento = evento['fecha']
+            indice_estado = bisect_right(fechas_estado, fecha_evento) - 1
+            estado_evento = estados[indice_estado].estado if indice_estado >= 0 else None
             if estado_evento not in convocados_por_estado:
                 continue
             if any(inicio <= fecha_evento <= termino for inicio, termino in licencias_abono[usuario.pk]):
                 continue
             convocados_por_estado[estado_evento] += 1
-            if usuario.pk in asistentes_evento:
+            if usuario.pk in evento['asistentes']:
                 asistidos_por_estado[estado_evento] += 1
-        usuario.porcentaje_aspirante = round(100 * asistidos_por_estado['aspirante'] / convocados_por_estado['aspirante']) if convocados_por_estado['aspirante'] else None
-        usuario.porcentaje_voluntario = round(100 * asistidos_por_estado['voluntario'] / convocados_por_estado['voluntario']) if convocados_por_estado['voluntario'] else None
+
+        usuario.porcentaje_aspirante = round(100 * asistidos_por_estado['aspirante'] / convocados_por_estado['aspirante'], 1) if convocados_por_estado['aspirante'] else None
+        usuario.porcentaje_voluntario = round(100 * asistidos_por_estado['voluntario'] / convocados_por_estado['voluntario'], 1) if convocados_por_estado['voluntario'] else None
+        for categoria in categorias_abono:
+            setattr(usuario, f'total_{categoria}', len(conteos_abono[usuario.pk][categoria]))
+        usuario.total_general = len(conteos_abono[usuario.pk]['total_abono'])
         usuario.convocatorias_aspirante = convocados_por_estado['aspirante']
         usuario.convocatorias_voluntario = convocados_por_estado['voluntario']
         usuario.estado_actual_abono = estados[-1].estado if estados else ''
+        usuario.rut_abono_mostrado = usuario.rut if puede_ver_rut_abono else _rut_abono_parcial(usuario.rut)
+
+    detalle_categoria = request.GET.get('detalle_abono', '')
+    if detalle_categoria:
+        usuario = next((item for item in filas_abono if str(item.pk) == detalle_usuario_id), None)
+        if not usuario or (detalle_categoria not in categorias_abono and detalle_categoria != 'total_abono'):
+            return JsonResponse({'eventos': []}, status=404)
+        detalle = []
+        for evento in eventos_abono:
+            coincide = evento['categoria'] == detalle_categoria if detalle_categoria != 'total_abono' else (evento.get('es_emergencia') or evento['abonable'])
+            if not coincide or usuario.pk not in evento['asistentes']:
+                continue
+            fecha_evento = evento['fecha']
+            detalle.append({'fecha': fecha_evento.strftime('%d/%m/%Y'), 'nombre': evento['nombre'], 'tipo': evento['tipo'], 'clave': evento['codigo']})
+        return JsonResponse({'eventos': detalle})
+
+    orden_abono = request.GET.get('orden_abono', 'nombre')
+    campos_orden_abono = {
+        'nombre': lambda usuario: usuario.nombre_operativo.casefold(),
+        'rut': lambda usuario: usuario.rut_abono_mostrado.casefold(),
+        'porcentaje_aspirante': lambda usuario: usuario.porcentaje_aspirante if usuario.porcentaje_aspirante is not None else -1,
+        'porcentaje_voluntario': lambda usuario: usuario.porcentaje_voluntario if usuario.porcentaje_voluntario is not None else -1,
+        **{categoria: (lambda usuario, categoria=categoria: getattr(usuario, f'total_{categoria}')) for categoria in categorias_abono},
+        'total_abono': lambda usuario: usuario.total_general,
+    }
+    descendente_abono = orden_abono.startswith('-')
+    clave_orden = orden_abono[1:] if descendente_abono else orden_abono
+    if clave_orden not in campos_orden_abono:
+        orden_abono, descendente_abono, clave_orden = 'nombre', False, 'nombre'
+    filas_abono.sort(key=campos_orden_abono[clave_orden], reverse=descendente_abono)
 
     context = {
         'form': form,
@@ -3906,9 +4108,89 @@ def capacitaciones_view(request):
         'fecha_fin_filtro': fecha_fin_filtro,
         'compania_filtro': compania_filtro,
         'estado_abono_filtro': estado_abono_filtro,
+        'buscar_abono_filtro': busqueda_abono_filtro,
+        'periodo_abono_filtro': periodo_abono_filtro,
+        'hoy_abono': hoy_abono,
+        'orden_abono': orden_abono,
+        'categorias_abono': categorias_abono,
         'puede_ver_rut_abono': puede_ver_rut_abono,
     }
     context['lista_abono'] = filas_abono
+
+    exportar_abono = request.GET.get('exportar', '')
+    if exportar_abono in {'excel', 'pdf'}:
+        columnas = [
+            ('Integrante', 'nombre'), ('Aspirante %', 'porcentaje_aspirante'), ('Voluntario %', 'porcentaje_voluntario'),
+            ('Emergencias', 'total_emergencias'), ('Citaciones', 'total_citaciones'), ('Reuniones', 'total_reuniones'),
+            ('Ejercicios', 'total_ejercicios'), ('Academias', 'total_academias'), ('Campañas', 'total_campanas'),
+            ('Servicios especiales', 'total_servicios_especiales'), ('Cursos Malla', 'total_cursos_malla'),
+            ('Salidas a terreno', 'total_salidas_terreno'), ('Charlas', 'total_charlas'), ('Otros', 'total_otros'),
+            ('Total Abono', 'total_general'),
+        ]
+        filas_exportacion = []
+        for usuario in filas_abono:
+            nombre_integrante = usuario.nombre_operativo
+            if usuario.rut:
+                nombre_integrante += f' · {usuario.rut_abono_mostrado}'
+            valores = []
+            for _titulo, atributo in columnas:
+                if atributo == 'nombre':
+                    valores.append(nombre_integrante)
+                elif atributo in {'porcentaje_aspirante', 'porcentaje_voluntario'}:
+                    porcentaje = getattr(usuario, atributo)
+                    valores.append(f'{porcentaje:g}%' if porcentaje is not None else '—')
+                else:
+                    valor = getattr(usuario, atributo)
+                    valores.append(valor if valor else '—')
+            filas_exportacion.append(valores)
+
+        if exportar_abono == 'excel':
+            workbook = openpyxl.Workbook()
+            hoja = workbook.active
+            hoja.title = 'Lista de Abono'
+            hoja.append([titulo for titulo, _atributo in columnas])
+            for fila in filas_exportacion:
+                hoja.append(fila)
+            for celda in hoja[1]:
+                celda.font = openpyxl.styles.Font(bold=True, color='FFFFFF')
+                celda.fill = openpyxl.styles.PatternFill('solid', fgColor='DC3545')
+            hoja.freeze_panes = 'A2'
+            hoja.auto_filter.ref = hoja.dimensions
+            for columna in hoja.columns:
+                ancho = min(max(max(len(str(celda.value or '')) for celda in columna) + 2, 12), 34)
+                hoja.column_dimensions[columna[0].column_letter].width = ancho
+            buffer_excel = BytesIO()
+            workbook.save(buffer_excel)
+            respuesta = HttpResponse(buffer_excel.getvalue(), content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            respuesta['Content-Disposition'] = 'attachment; filename="lista_abono.xlsx"'
+            return respuesta
+
+        from reportlab.lib.pagesizes import landscape
+        estilos_pdf = getSampleStyleSheet()
+        estilo_celda = ParagraphStyle('AbonoCell', parent=estilos_pdf['BodyText'], fontName='Helvetica', fontSize=5.5, leading=6.3, spaceAfter=0)
+        datos_pdf = [[Paragraph(escape(titulo), estilo_celda) for titulo, _atributo in columnas]]
+        for fila in filas_exportacion:
+            datos_pdf.append([Paragraph(escape(str(valor)), estilo_celda) for valor in fila])
+        buffer_pdf = BytesIO()
+        documento_pdf = SimpleDocTemplate(buffer_pdf, pagesize=landscape(letter), leftMargin=16, rightMargin=16, topMargin=18, bottomMargin=18)
+        anchos = [138, 46, 46] + [40] * (len(columnas) - 3)
+        tabla_pdf = Table(datos_pdf, colWidths=anchos, repeatRows=1, hAlign='LEFT')
+        tabla_pdf.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#dc3545')),
+            ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+            ('GRID', (0, 0), (-1, -1), .25, colors.HexColor('#d7dce1')),
+            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+            ('ALIGN', (1, 1), (-1, -1), 'CENTER'),
+            ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#f5f6f7')]),
+            ('LEFTPADDING', (0, 0), (-1, -1), 3), ('RIGHTPADDING', (0, 0), (-1, -1), 3),
+            ('TOPPADDING', (0, 0), (-1, -1), 3), ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
+        ]))
+        documento_pdf.build([Paragraph('Lista de Abono (Asistencias)', estilos_pdf['Title']), Spacer(1, 8), tabla_pdf])
+        respuesta = HttpResponse(buffer_pdf.getvalue(), content_type='application/pdf')
+        respuesta['Content-Disposition'] = 'attachment; filename="lista_abono.pdf"'
+        return respuesta
+
     return render(request, 'usuarios/capacitaciones.html', context)
 
 
@@ -4466,14 +4748,18 @@ def mantenedor_catalogos_view(request):
                         usado = RegistroOperativo.objects.filter(codigo=objeto.codigo).exists() or Emergencia.objects.filter(tipo=objeto.codigo).exists()
                     elif categoria == 'tipo_actividad':
                         usado = Capacitacion.objects.filter(tipo_actividad=objeto.codigo).exists()
+                    elif categoria == 'tipo_operativo':
+                        usado = RegistroOperativo.objects.filter(tipo=objeto.codigo).exists()
                     else:
                         usado = Capacitacion.objects.filter(clave_citacion_curso=objeto.codigo).exists()
                     if usado:
                         raise ValueError('Este código ya aparece en registros. Desactívalo y crea otro para conservar la trazabilidad histórica.')
+                abonable = request.POST.get('abonable') == 'on' if categoria in {'tipo_actividad', 'clave_citacion', 'tipo_operativo'} else (objeto.abonable if objeto else True)
                 valores = {'categoria': categoria, 'codigo': codigo, 'nombre': nombre,
                            'familia_codigo': familia_codigo,
                            'familia_nombre': familia_nombre,
-                           'orden': orden, 'activo': request.POST.get('activo') == 'on'}
+                           'orden': orden, 'activo': request.POST.get('activo') == 'on',
+                           'abonable': abonable}
             elif entidad == 'especialidad':
                 slug = request.POST.get('slug', '').strip()
                 nombre = request.POST.get('nombre', '').strip()
@@ -4497,7 +4783,8 @@ def mantenedor_catalogos_view(request):
                 valores = {'nombre': nombre, 'nivel': nivel, 'orden': int(request.POST.get('orden') or 0),
                            'complementario': request.POST.get('complementario') == 'on',
                            'aula_virtual': request.POST.get('aula_virtual') == 'on',
-                           'activo': request.POST.get('activo') == 'on'}
+                           'activo': request.POST.get('activo') == 'on',
+                           'abonable': request.POST.get('abonable') == 'on'}
 
             with transaction.atomic():
                 if objeto:
@@ -4528,6 +4815,7 @@ def mantenedor_catalogos_view(request):
         'claves_emergencia': catalogos.filter(categoria='clave_emergencia'),
         'tipos_actividad': catalogos.filter(categoria='tipo_actividad'),
         'claves_citacion': catalogos.filter(categoria='clave_citacion'),
+        'tipos_operativos': catalogos.filter(categoria='tipo_operativo'),
         'especialidades': EspecialidadVoluntario.objects.all(),
         'facilitadores': FacilitadorCapacitacion.objects.all(),
         'cursos_malla': CursoMalla.objects.all(),

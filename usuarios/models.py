@@ -89,6 +89,7 @@ class CatalogoAdministrable(models.Model):
         ('clave_emergencia', 'Claves de emergencia'),
         ('tipo_actividad', 'Tipos de actividad'),
         ('clave_citacion', 'Claves de citación y cursos'),
+        ('tipo_operativo', 'Tipos de actividad operativa'),
     ]
     categoria = models.CharField(max_length=32, choices=CATEGORIAS)
     codigo = models.CharField(max_length=50)
@@ -96,6 +97,7 @@ class CatalogoAdministrable(models.Model):
     familia_codigo = models.CharField(max_length=20, blank=True, default='')
     familia_nombre = models.CharField(max_length=100, blank=True, default='')
     activo = models.BooleanField(default=True)
+    abonable = models.BooleanField(default=True, verbose_name='Abonable')
     orden = models.PositiveSmallIntegerField(default=0)
 
     class Meta:
@@ -370,6 +372,8 @@ class SalidaTerreno(models.Model):
     kilometraje_salida = models.PositiveIntegerField(verbose_name="Kilometraje de Salida")
     kilometraje_regreso = models.PositiveIntegerField(verbose_name="Kilometraje de Regreso", null=True)
     personal_a_cargo = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='salidas_a_cargo')
+    convocados = models.ManyToManyField(settings.AUTH_USER_MODEL, related_name='salidas_convocadas', blank=True)
+    abonable_al_registrar = models.BooleanField(default=True, verbose_name='Abonable al registrar')
     descripcion = models.TextField(verbose_name="Reporte / Novedades", blank=True)
     creado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='salidas_creadas')
     creado_en = models.DateTimeField(auto_now_add=True)
@@ -497,6 +501,7 @@ class Emergencia(models.Model):
     oficial_a_cargo = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='emergencias_a_cargo')
     estado = models.CharField(max_length=20, choices=ESTADO_CHOICES, default='Activa')
     asistentes = models.ManyToManyField(settings.AUTH_USER_MODEL, related_name='emergencias_asistidas', blank=True, verbose_name='Personal Asistente')
+    convocados = models.ManyToManyField(settings.AUTH_USER_MODEL, related_name='emergencias_convocadas', blank=True)
     creado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='emergencias_creadas')
     creado_en = models.DateTimeField(auto_now_add=True)
     documento_adjunto = models.FileField(upload_to=SecureFilePath('emergencias_docs/'), null=True, blank=True, validators=[validar_extension_archivo])
@@ -611,6 +616,8 @@ class Capacitacion(models.Model):
     cupos = models.PositiveIntegerField(null=True, blank=True, help_text="Dejar en blanco si no hay límite")
     asistentes = models.ManyToManyField(settings.AUTH_USER_MODEL, related_name='capacitaciones_asistidas', blank=True)
     companias_invitadas = models.ManyToManyField(Compania, related_name='capacitaciones_invitadas', blank=True)
+    convocados = models.ManyToManyField(settings.AUTH_USER_MODEL, related_name='capacitaciones_convocadas', blank=True)
+    abonable_al_registrar = models.BooleanField(default=True, verbose_name='Abonable al registrar')
     creado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='capacitaciones_creadas')
     documento_adjunto = models.FileField(upload_to=SecureFilePath('reuniones/'), null=True, blank=True, validators=[validar_extension_archivo])
     creado_en = models.DateTimeField(auto_now_add=True)
@@ -643,6 +650,7 @@ class CursoMalla(models.Model):
     complementario = models.BooleanField(default=False)
     aula_virtual = models.BooleanField(default=False)
     activo = models.BooleanField(default=True, verbose_name='Activo')
+    abonable = models.BooleanField(default=True, verbose_name='Abonable')
     usuarios = models.ManyToManyField(
         settings.AUTH_USER_MODEL,
         blank=True,
@@ -891,6 +899,7 @@ class RegistroOperativo(models.Model):
     ]
 
     tipo = models.CharField(max_length=32, choices=TIPO_CHOICES)
+    abonable_al_registrar = models.BooleanField(default=True, verbose_name='Abonable al registrar')
     codigo = models.CharField(max_length=80, blank=True, default='')
     fecha_inicio = models.DateField()
     fecha_termino = models.DateField(null=True, blank=True)

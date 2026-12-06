@@ -639,6 +639,11 @@ def _guardar_registro(form, user):
     tipo = form.cleaned_data['tipo']
     registro = form.save(commit=False)
     registro.creado_por = user
+    if tipo not in TIPOS_EMERGENCIA and tipo != 'llegada_cuartel':
+        catalogo_abono = CatalogoAdministrable.objects.filter(categoria='tipo_operativo', codigo=tipo).values_list('abonable', flat=True).first()
+        if catalogo_abono is None and registro.codigo:
+            catalogo_abono = CatalogoAdministrable.objects.filter(categoria='clave_citacion', codigo=registro.codigo).values_list('abonable', flat=True).first()
+        registro.abonable_al_registrar = True if catalogo_abono is None else catalogo_abono
     unidades = list(form.cleaned_data.get('unidades') or [])
     asistencia_unidades = form.cleaned_data.get('asistencia_unidades_limpia', {})
     if tipo == 'llegada_cuartel':
@@ -698,10 +703,21 @@ def _guardar_registro(form, user):
             for unidad in unidades:
                 detalle = EmergenciaUnidad.objects.create(emergencia=emergencia, unidad=unidad)
                 detalle.asistentes.set(asistencia_unidades.get(str(unidad.pk), []))
+            convocados = set(registro.asistentes.values_list('pk', flat=True))
+            companias = {unidad.compania_id for unidad in unidades if unidad.compania_id}
+            companias.update(Usuario.objects.filter(pk__in=convocados).exclude(compania_id__isnull=True).values_list('compania_id', flat=True))
+            convocados.update(Usuario.objects.filter(is_active=True, compania_id__in=companias).values_list('pk', flat=True))
+            emergencia.convocados.set(convocados)
             registro.emergencia = emergencia
             registro.save(update_fields=['emergencia'])
         elif tipo == 'llegada_cuartel':
-            registro.emergencia.asistentes.add(*registro.asistentes.all())
+            asistentes_llegados = set(registro.asistentes.values_list('pk', flat=True))
+            registro.emergencia.asistentes.add(*asistentes_llegados)
+            companias_llegados = set(Usuario.objects.filter(pk__in=asistentes_llegados).exclude(compania_id__isnull=True).values_list('compania_id', flat=True))
+            convocados = set(registro.emergencia.convocados.values_list('pk', flat=True))
+            convocados.update(Usuario.objects.filter(is_active=True, compania_id__in=companias_llegados).values_list('pk', flat=True))
+            convocados.update(asistentes_llegados)
+            registro.emergencia.convocados.set(convocados)
         elif tipo == 'ronda_maquinistas':
             hallazgos = []
             checklist_by_id = {item['id']: item for item in registro.checklist}
@@ -743,11 +759,20 @@ def _guardar_registro(form, user):
                 personal_a_cargo=registro.maquinista,
                 descripcion=descripcion,
                 creado_por=user,
+                abonable_al_registrar=registro.abonable_al_registrar,
             )
             salida.unidades.set(unidades)
             for unidad in unidades:
                 detalle = SalidaTerrenoUnidad.objects.create(salida=salida, unidad=unidad)
                 detalle.asistentes.set(asistencia_unidades.get(str(unidad.pk), []))
+            companias = {unidad.compania_id for unidad in unidades if unidad.compania_id}
+            asistentes_salida = set(registro.asistentes.values_list('pk', flat=True))
+            if registro.maquinista_id:
+                asistentes_salida.add(registro.maquinista_id)
+            companias.update(Usuario.objects.filter(pk__in=asistentes_salida).exclude(compania_id__isnull=True).values_list('compania_id', flat=True))
+            convocados = set(Usuario.objects.filter(is_active=True, compania_id__in=companias).values_list('pk', flat=True))
+            convocados.update(asistentes_salida)
+            salida.convocados.set(convocados)
             registro.salida_terreno = salida
             registro.save(update_fields=['salida_terreno'])
 

@@ -787,6 +787,8 @@ class SalidaTerrenoForm(forms.ModelForm):
         regreso = timezone.localtime(salida.fecha_hora_regreso) if salida.fecha_hora_regreso and timezone.is_aware(salida.fecha_hora_regreso) else salida.fecha_hora_regreso
         if not registro:
             registro = RegistroOperativo(salida_terreno=salida, creado_por=user or salida.creado_por)
+            abonable_tipo = CatalogoAdministrable.objects.filter(categoria='tipo_operativo', codigo=tipo).values_list('abonable', flat=True).first()
+            registro.abonable_al_registrar = True if abonable_tipo is None else abonable_tipo
         registro.tipo = tipo
         registro.codigo = codigo
         registro.fecha_inicio = inicio.date()
@@ -800,6 +802,9 @@ class SalidaTerrenoForm(forms.ModelForm):
         registro.maquinista = salida.personal_a_cargo
         registro.informe = salida.descripcion or ''
         registro.save()
+        if salida.abonable_al_registrar != registro.abonable_al_registrar:
+            salida.abonable_al_registrar = registro.abonable_al_registrar
+            salida.save(update_fields=['abonable_al_registrar'])
         unidad_ids = {unidad.pk for unidad in unidades}
         RegistroOperativoUnidad.objects.filter(registro=registro).exclude(unidad_id__in=unidad_ids).delete()
         asistencia_total = set()
@@ -810,6 +815,19 @@ class SalidaTerrenoForm(forms.ModelForm):
             asistencia_total.update(asistentes)
         registro.unidades.set(unidades)
         registro.asistentes.set(asistencia_total)
+        compania_ids = {unidad.compania_id for unidad in unidades if unidad.compania_id}
+        convocados = set(Usuario.objects.filter(is_active=True, compania_id__in=compania_ids).values_list('pk', flat=True))
+        convocados.update(asistencia_total)
+        if salida.personal_a_cargo_id:
+            convocados.add(salida.personal_a_cargo_id)
+        ya_tiene_convocados = salida.convocados.exists()
+        if not ya_tiene_convocados:
+            salida.convocados.set(convocados)
+        else:
+            asistentes_snapshot = set(asistencia_total)
+            if salida.personal_a_cargo_id:
+                asistentes_snapshot.add(salida.personal_a_cargo_id)
+            salida.convocados.add(*asistentes_snapshot)
         return registro
 
     def save(self, commit=True):

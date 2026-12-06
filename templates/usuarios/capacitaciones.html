@@ -496,6 +496,7 @@
                 <div class="card-body p-3">
                     <form method="get" class="row g-2 align-items-end" id="abonoFilterForm">
                         <input type="hidden" name="tab" value="abono">
+                        <input type="hidden" name="orden_abono" id="ordenAbonoInput" value="{{ orden_abono }}">
 
                         <!-- Búsqueda en tiempo real -->
                         <div class="col-12 col-md-6 col-lg-2">
@@ -504,8 +505,16 @@
                             </label>
                             <div class="input-group input-group-sm">
                                 <span class="input-group-text bg-light"><i class="bi bi-search text-muted"></i></span>
-                                <input class="form-control" type="search" id="abonoSearchInput" placeholder="Escribe nombre o RUT...">
+                                <input class="form-control" type="search" id="abonoSearchInput" name="buscar_abono" value="{{ buscar_abono_filtro }}" placeholder="Escribe nombre o RUT..." autocomplete="off">
                             </div>
+                        </div>
+
+                        <div class="col-12 col-md-6 col-lg-2">
+                            <label class="form-label small fw-semibold text-muted mb-1"><i class="bi bi-calendar-range me-1"></i>Período</label>
+                            <select name="periodo_abono" id="periodoAbonoSelect" class="form-select form-select-sm">
+                                <option value="anio" {% if periodo_abono_filtro == 'anio' %}selected{% endif %}>Año en curso ({{ hoy_abono|date:"Y" }})</option>
+                                <option value="historico" {% if periodo_abono_filtro == 'historico' %}selected{% endif %}>Histórico</option>
+                            </select>
                         </div>
 
                         <div class="col-12 col-md-6 col-lg-2">
@@ -533,7 +542,7 @@
                         </div>
 
                         <!-- Rango de Fechas -->
-                        <div class="col-12 col-md-8 col-lg-4">
+                        <div class="col-12 col-md-8 col-lg-3">
                             <label class="form-label small fw-semibold text-muted mb-1">
                                 <i class="bi bi-calendar3 me-1"></i>Periodo (Desde - Hasta)
                             </label>
@@ -550,7 +559,7 @@
                                 <i class="bi bi-funnel-fill"></i>
                                 <span>Filtrar</span>
                             </button>
-                            {% if fecha_inicio_filtro or fecha_fin_filtro or compania_filtro %}
+                            {% if periodo_abono_filtro != 'anio' or buscar_abono_filtro or estado_abono_filtro or fecha_inicio_filtro != hoy_abono|date:'Y-01-01' or fecha_fin_filtro != hoy_abono|date:'Y-m-d' or compania_filtro %}
                             <a href="?tab=abono" class="btn btn-sm btn-outline-secondary d-flex align-items-center justify-content-center px-2" title="Limpiar todos los filtros">
                                 <i class="bi bi-arrow-counterclockwise"></i>
                             </a>
@@ -570,12 +579,8 @@
                         <span>Lista de Abono (Asistencias)</span>
                     </h5>
                     <div class="small text-muted mt-1">
-                        {% if fecha_inicio_filtro or fecha_fin_filtro %}
-                            <i class="bi bi-calendar-check me-1"></i>Periodo: 
-                            <span class="fw-semibold text-dark">{{ fecha_inicio_filtro|default:"Inicio" }}</span> al <span class="fw-semibold text-dark">{{ fecha_fin_filtro|default:"Hoy" }}</span>
-                        {% else %}
-                            <i class="bi bi-clock-history me-1"></i>Registro histórico acumulado
-                        {% endif %}
+                        {% if periodo_abono_filtro == 'anio' %}<i class="bi bi-calendar-check me-1"></i>Año en curso{% else %}<i class="bi bi-clock-history me-1"></i>Histórico{% endif %}
+                        {% if fecha_inicio_filtro or fecha_fin_filtro %}<span class="ms-1">({{ fecha_inicio_filtro|default:"Inicio" }} al {{ fecha_fin_filtro|default:"Hoy" }})</span>{% endif %}
                         {% if compania_filtro %}
                             <span class="mx-1">&bull;</span>
                             <i class="bi bi-building me-1"></i>Compañía: 
@@ -591,6 +596,10 @@
                     <span class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 px-3 py-2 rounded-pill fw-semibold">
                         <i class="bi bi-people-fill me-1"></i>{{ lista_abono|length }} Bomberos
                     </span>
+                    <div class="d-flex gap-2 mt-2 justify-content-end">
+                        <button type="submit" form="abonoFilterForm" name="exportar" value="excel" class="btn btn-sm btn-outline-success"><i class="bi bi-file-earmark-excel me-1"></i>Excel</button>
+                        <button type="submit" form="abonoFilterForm" name="exportar" value="pdf" class="btn btn-sm btn-outline-danger"><i class="bi bi-file-earmark-pdf me-1"></i>PDF</button>
+                    </div>
                 </div>
             </div>
             
@@ -599,23 +608,27 @@
                     <table class="table table-hover align-middle mb-0" id="abonoTable">
                         <thead class="table-light text-uppercase small text-secondary">
                             <tr>
-                                <th class="ps-3 py-3" style="min-width: 250px;">N° registro · Voluntario</th>
-                                <th class="text-center py-3" title="Asistencia calculada por separado durante los períodos de aspirante y voluntario">% asistencia<br><small>Aspirante / Voluntario</small></th>
-                                <th class="text-center py-3" title="Emergencias"><i class="bi bi-fire text-danger me-1"></i>Emergencias</th>
-                                <th class="text-center py-3" title="Cursos"><i class="bi bi-mortarboard-fill text-primary me-1"></i>Cursos</th>
-                                <th class="text-center py-3" title="Reuniones"><i class="bi bi-briefcase-fill text-warning me-1"></i>Reuniones</th>
-                                <th class="text-center py-3" title="Ejercicios de compañía"><i class="bi bi-tools text-secondary me-1"></i>Ejercicios</th>
-                                <th class="text-center py-3" title="Campañas económicas"><i class="bi bi-cash-coin text-success me-1"></i>Campañas</th>
-                                <th class="text-center py-3" title="Charlas"><i class="bi bi-chat-dots-fill text-info me-1"></i>Charlas</th>
-                                <th class="text-center py-3" title="Salidas a terreno registradas"><i class="bi bi-binoculars-fill text-success me-1"></i>Terreno</th>
-                                <th class="text-center py-3" title="Otros"><i class="bi bi-star-fill text-muted me-1"></i>Otros</th>
-                                <th class="text-center py-3 pe-3 text-danger fw-bold" style="min-width: 110px;">Total Abono</th>
+                                <th class="ps-3 py-3" style="min-width: 220px;"><button type="button" class="btn btn-link btn-sm p-0 text-dark fw-bold text-decoration-none abono-sort" data-sort-key="nombre">Voluntario / RUT ↕</button></th>
+                                <th class="text-center py-3"><button type="button" class="btn btn-link btn-sm p-0 text-dark fw-bold text-decoration-none abono-sort" data-sort-key="porcentaje_aspirante">% Aspirante ↕</button></th>
+                                <th class="text-center py-3"><button type="button" class="btn btn-link btn-sm p-0 text-dark fw-bold text-decoration-none abono-sort" data-sort-key="porcentaje_voluntario">% Voluntario ↕</button></th>
+                                <th class="text-center py-3"><button type="button" class="btn btn-link btn-sm p-0 text-dark fw-bold text-decoration-none abono-sort" data-sort-key="emergencias"><i class="bi bi-fire text-danger me-1"></i>Emergencias ↕</button></th>
+                                <th class="text-center py-3"><button type="button" class="btn btn-link btn-sm p-0 text-dark fw-bold text-decoration-none abono-sort" data-sort-key="citaciones">Citaciones ↕</button></th>
+                                <th class="text-center py-3"><button type="button" class="btn btn-link btn-sm p-0 text-dark fw-bold text-decoration-none abono-sort" data-sort-key="reuniones">Reuniones ↕</button></th>
+                                <th class="text-center py-3"><button type="button" class="btn btn-link btn-sm p-0 text-dark fw-bold text-decoration-none abono-sort" data-sort-key="ejercicios">Ejercicios ↕</button></th>
+                                <th class="text-center py-3"><button type="button" class="btn btn-link btn-sm p-0 text-dark fw-bold text-decoration-none abono-sort" data-sort-key="academias">Academias ↕</button></th>
+                                <th class="text-center py-3"><button type="button" class="btn btn-link btn-sm p-0 text-dark fw-bold text-decoration-none abono-sort" data-sort-key="campanas">Campañas ↕</button></th>
+                                <th class="text-center py-3"><button type="button" class="btn btn-link btn-sm p-0 text-dark fw-bold text-decoration-none abono-sort" data-sort-key="servicios_especiales">Servicios esp. ↕</button></th>
+                                <th class="text-center py-3"><button type="button" class="btn btn-link btn-sm p-0 text-dark fw-bold text-decoration-none abono-sort" data-sort-key="cursos_malla">Cursos Malla ↕</button></th>
+                                <th class="text-center py-3"><button type="button" class="btn btn-link btn-sm p-0 text-dark fw-bold text-decoration-none abono-sort" data-sort-key="salidas_terreno">Salidas terreno ↕</button></th>
+                                <th class="text-center py-3"><button type="button" class="btn btn-link btn-sm p-0 text-dark fw-bold text-decoration-none abono-sort" data-sort-key="charlas">Charlas ↕</button></th>
+                                <th class="text-center py-3"><button type="button" class="btn btn-link btn-sm p-0 text-dark fw-bold text-decoration-none abono-sort" data-sort-key="otros">Otros ↕</button></th>
+                                <th class="text-center py-3 pe-3 text-danger fw-bold"><button type="button" class="btn btn-link btn-sm p-0 text-danger fw-bold text-decoration-none abono-sort" data-sort-key="total_abono">Total Abono ↕</button></th>
                             </tr>
                         </thead>
                         <tbody id="abonoTableBody">
                             {% for u in lista_abono %}
-                            <tr class="abono-row" data-nombre="{{ u.get_full_name|lower }}" data-clave="{{ u.clave_radial|default:''|lower }}" data-rut="{% if puede_ver_rut_abono %}{{ u.rut|default:''|lower }}{% endif %}">
-                                <td class="ps-3">
+                            <tr class="abono-row" data-display-name="{{ u.nombre_operativo }}" data-nombre="{{ u.nombre_operativo|lower }}" data-clave="{{ u.clave_radial|default:''|lower }}" data-rut="{{ u.rut_abono_mostrado|default:''|lower }}">
+                                <td class="ps-3" data-sort-value="{{ u.nombre_operativo|lower }}">
                                     <div class="d-flex align-items-center">
                                         <div class="text-white rounded-circle d-flex align-items-center justify-content-center me-3 shadow-sm fw-bold" 
                                              style="width: 38px; height: 38px; background-color: #6c757d; font-size: 0.85rem; flex-shrink: 0;">
@@ -624,7 +637,7 @@
                                         <div>
                                             <div class="fw-bold text-dark">{{ u.nombre_operativo }}</div>
                                             <div class="small d-flex align-items-center gap-2 mt-1 flex-wrap">
-                                                {% if puede_ver_rut_abono %}<span class="text-muted"><i class="bi bi-person-vcard me-1"></i>{{ u.rut|default:"Sin RUT" }}</span>{% endif %}
+                                                {% if u.rut %}<span class="text-muted"><i class="bi bi-person-vcard me-1"></i>{{ u.rut_abono_mostrado }}</span>{% else %}<span class="text-muted">Sin RUT</span>{% endif %}
                                                 {% if u.estado_actual_abono == 'aspirante' %}<span class="badge text-bg-warning">Aspirante</span>{% elif u.estado_actual_abono == 'voluntario' %}<span class="badge text-bg-success">Voluntario</span>{% endif %}
                                                 {% if u.compania %}
                                                 <span class="badge bg-light text-dark border px-2 py-1"><i class="bi bi-shield-fill text-danger me-1"></i>{{ u.compania.nombre }}</span>
@@ -635,82 +648,31 @@
                                         </div>
                                     </div>
                                 </td>
-                                <td class="text-center">
-                                    <div class="small">Aspirante: {% if u.porcentaje_aspirante != None %}<strong>{{ u.porcentaje_aspirante }}%</strong>{% else %}<span class="text-muted">—</span>{% endif %}</div>
-                                    <div class="small">Voluntario: {% if u.porcentaje_voluntario != None %}<strong>{{ u.porcentaje_voluntario }}%</strong>{% else %}<span class="text-muted">—</span>{% endif %}</div>
-                                </td>
-                                <td class="text-center">
-                                    {% if u.total_emergencias > 0 %}
-                                    <span class="badge bg-danger bg-opacity-10 text-danger fw-bold px-2 py-1 rounded-pill">{{ u.total_emergencias }}</span>
-                                    {% else %}
-                                    <span class="text-muted opacity-50">0</span>
-                                    {% endif %}
-                                </td>
-                                <td class="text-center">
-                                    {% if u.total_cursos > 0 %}
-                                    <span class="badge bg-primary bg-opacity-10 text-primary fw-bold px-2 py-1 rounded-pill">{{ u.total_cursos }}</span>
-                                    {% else %}
-                                    <span class="text-muted opacity-50">0</span>
-                                    {% endif %}
-                                </td>
-                                <td class="text-center">
-                                    {% if u.total_reuniones > 0 %}
-                                    <span class="badge bg-warning bg-opacity-10 text-dark fw-bold px-2 py-1 rounded-pill">{{ u.total_reuniones }}</span>
-                                    {% else %}
-                                    <span class="text-muted opacity-50">0</span>
-                                    {% endif %}
-                                </td>
-                                <td class="text-center">
-                                    {% if u.total_ejercicios_compania > 0 %}
-                                    <span class="badge bg-secondary bg-opacity-10 text-secondary fw-bold px-2 py-1 rounded-pill">{{ u.total_ejercicios_compania }}</span>
-                                    {% else %}
-                                    <span class="text-muted opacity-50">0</span>
-                                    {% endif %}
-                                </td>
-                                <td class="text-center">
-                                    {% if u.total_campanas_economicas > 0 %}
-                                    <span class="badge bg-success bg-opacity-10 text-success fw-bold px-2 py-1 rounded-pill">{{ u.total_campanas_economicas }}</span>
-                                    {% else %}
-                                    <span class="text-muted opacity-50">0</span>
-                                    {% endif %}
-                                </td>
-                                <td class="text-center">
-                                    {% if u.total_charlas > 0 %}
-                                    <span class="badge bg-info bg-opacity-10 text-dark fw-bold px-2 py-1 rounded-pill">{{ u.total_charlas }}</span>
-                                    {% else %}
-                                    <span class="text-muted opacity-50">0</span>
-                                    {% endif %}
-                                </td>
-                                <td class="text-center">
-                                    {% if u.total_salidas_terreno > 0 %}
-                                    <span class="badge bg-success bg-opacity-10 text-success fw-bold px-2 py-1 rounded-pill">{{ u.total_salidas_terreno }}</span>
-                                    {% else %}
-                                    <span class="text-muted opacity-50">0</span>
-                                    {% endif %}
-                                </td>
-                                <td class="text-center">
-                                    {% if u.total_otros > 0 %}
-                                    <span class="badge bg-secondary bg-opacity-10 text-secondary fw-bold px-2 py-1 rounded-pill">{{ u.total_otros }}</span>
-                                    {% else %}
-                                    <span class="text-muted opacity-50">0</span>
-                                    {% endif %}
-                                </td>
-                                <td class="text-center pe-3">
-                                    <span class="badge {% if u.total_general > 0 %}bg-danger text-white shadow-sm{% else %}bg-light text-muted border{% endif %} fs-6 px-3 py-1 rounded-pill">
-                                        {{ u.total_general }}
-                                    </span>
-                                </td>
+                                <td class="text-center" data-sort-value="{% if u.porcentaje_aspirante != None %}{{ u.porcentaje_aspirante }}{% else %}-1{% endif %}">{% if u.porcentaje_aspirante != None %}<strong>{{ u.porcentaje_aspirante }}%</strong>{% else %}<span class="text-muted" title="Sin historial de estado o convocatorias registradas durante el período de aspirante">—</span>{% endif %}</td>
+                                <td class="text-center" data-sort-value="{% if u.porcentaje_voluntario != None %}{{ u.porcentaje_voluntario }}{% else %}-1{% endif %}">{% if u.porcentaje_voluntario != None %}<strong>{{ u.porcentaje_voluntario }}%</strong>{% else %}<span class="text-muted" title="Sin historial de estado o convocatorias registradas durante el período de voluntario">—</span>{% endif %}</td>
+                                <td class="text-center" data-sort-value="{{ u.total_emergencias }}">{% if u.total_emergencias %}<button type="button" class="btn btn-link btn-sm p-0 fw-bold text-danger abono-count-button" data-user-id="{{ u.pk }}" data-category="emergencias">{{ u.total_emergencias }}</button>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                                <td class="text-center" data-sort-value="{{ u.total_citaciones }}">{% if u.total_citaciones %}<button type="button" class="btn btn-link btn-sm p-0 fw-bold abono-count-button" data-user-id="{{ u.pk }}" data-category="citaciones">{{ u.total_citaciones }}</button>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                                <td class="text-center" data-sort-value="{{ u.total_reuniones }}">{% if u.total_reuniones %}<button type="button" class="btn btn-link btn-sm p-0 fw-bold abono-count-button" data-user-id="{{ u.pk }}" data-category="reuniones">{{ u.total_reuniones }}</button>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                                <td class="text-center" data-sort-value="{{ u.total_ejercicios }}">{% if u.total_ejercicios %}<button type="button" class="btn btn-link btn-sm p-0 fw-bold abono-count-button" data-user-id="{{ u.pk }}" data-category="ejercicios">{{ u.total_ejercicios }}</button>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                                <td class="text-center" data-sort-value="{{ u.total_academias }}">{% if u.total_academias %}<button type="button" class="btn btn-link btn-sm p-0 fw-bold abono-count-button" data-user-id="{{ u.pk }}" data-category="academias">{{ u.total_academias }}</button>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                                <td class="text-center" data-sort-value="{{ u.total_campanas }}">{% if u.total_campanas %}<button type="button" class="btn btn-link btn-sm p-0 fw-bold abono-count-button" data-user-id="{{ u.pk }}" data-category="campanas">{{ u.total_campanas }}</button>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                                <td class="text-center" data-sort-value="{{ u.total_servicios_especiales }}">{% if u.total_servicios_especiales %}<button type="button" class="btn btn-link btn-sm p-0 fw-bold abono-count-button" data-user-id="{{ u.pk }}" data-category="servicios_especiales">{{ u.total_servicios_especiales }}</button>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                                <td class="text-center" data-sort-value="{{ u.total_cursos_malla }}">{% if u.total_cursos_malla %}<button type="button" class="btn btn-link btn-sm p-0 fw-bold abono-count-button" data-user-id="{{ u.pk }}" data-category="cursos_malla">{{ u.total_cursos_malla }}</button>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                                <td class="text-center" data-sort-value="{{ u.total_salidas_terreno }}">{% if u.total_salidas_terreno %}<button type="button" class="btn btn-link btn-sm p-0 fw-bold abono-count-button" data-user-id="{{ u.pk }}" data-category="salidas_terreno">{{ u.total_salidas_terreno }}</button>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                                <td class="text-center" data-sort-value="{{ u.total_charlas }}">{% if u.total_charlas %}<button type="button" class="btn btn-link btn-sm p-0 fw-bold abono-count-button" data-user-id="{{ u.pk }}" data-category="charlas">{{ u.total_charlas }}</button>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                                <td class="text-center" data-sort-value="{{ u.total_otros }}">{% if u.total_otros %}<button type="button" class="btn btn-link btn-sm p-0 fw-bold abono-count-button" data-user-id="{{ u.pk }}" data-category="otros">{{ u.total_otros }}</button>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                                <td class="text-center pe-3" data-sort-value="{{ u.total_general }}">{% if u.total_general %}<button type="button" class="btn btn-link btn-sm p-0 fw-bold text-danger abono-count-button" data-user-id="{{ u.pk }}" data-category="total_abono">{{ u.total_general }}</button>{% else %}<span class="text-muted">—</span>{% endif %}</td>
                             </tr>
                             {% empty %}
                             <tr>
-                                <td colspan="11" class="text-center text-muted py-5">
+                                <td colspan="15" class="text-center text-muted py-5">
                                     <i class="bi bi-inbox fs-1 d-block mb-2 text-muted opacity-50"></i>
                                     No hay bomberos activos para mostrar con los filtros aplicados.
                                 </td>
                             </tr>
                             {% endfor %}
                             <tr id="noAbonoFound" style="display: none;">
-                                <td colspan="11" class="text-center text-muted py-5">
+                                <td colspan="15" class="text-center text-muted py-5">
                                     <i class="bi bi-search fs-1 d-block mb-2 text-muted opacity-50"></i>
                                     No se encontraron bomberos que coincidan con la búsqueda.
                                 </td>
@@ -726,7 +688,16 @@
                 </div>
             </div>
         </div>
+        <div class="small text-muted mt-2">El porcentaje se calcula por separado según el estado registrado en cada fecha. Las licencias y permisos vigentes excluyen esa convocatoria del cálculo. En los registros antiguos, la convocatoria se reconstruyó con la dotación de la compañía del carro o las compañías invitadas; si falta historial de estado o no hay convocatorias, se muestra “—”.</div>
     </div> <!-- Cierre tab-pane abono -->
+
+    <div class="modal fade" id="abonoDetailModal" tabindex="-1" aria-labelledby="abonoDetailTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-scrollable"><div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title" id="abonoDetailTitle">Detalle de asistencia</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
+            <div class="modal-body" id="abonoDetailBody"><p class="text-muted mb-0">Cargando...</p></div>
+            <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button></div>
+        </div></div>
+    </div>
 
     </div> <!-- Cierre tab-content -->
 
@@ -1282,8 +1253,25 @@ document.addEventListener('DOMContentLoaded', function () {
     const abonoPaginationContainer = document.getElementById('abonoPaginationContainer');
     const abonoPaginationInfo = document.getElementById('abonoPaginationInfo');
     const abonoPagination = document.getElementById('abonoPagination');
+    const abonoFilterForm = document.getElementById('abonoFilterForm');
+    const abonoOrderInput = document.getElementById('ordenAbonoInput');
+    const periodoAbonoSelect = document.getElementById('periodoAbonoSelect');
     const abonoPageSize = 10;
     let abonoCurrentPage = 1;
+    let abonoSortState = '{{ orden_abono|escapejs }}';
+    const abonoSortColumns = {
+        nombre: 0, porcentaje_aspirante: 1, porcentaje_voluntario: 2,
+        emergencias: 3, citaciones: 4, reuniones: 5, ejercicios: 6, academias: 7,
+        campanas: 8, servicios_especiales: 9, cursos_malla: 10,
+        salidas_terreno: 11, charlas: 12, otros: 13, total_abono: 14
+    };
+    const abonoCategoryLabels = {
+        emergencias: 'Emergencias', citaciones: 'Citaciones', reuniones: 'Reuniones',
+        ejercicios: 'Ejercicios', academias: 'Academias', campanas: 'Campañas',
+        servicios_especiales: 'Servicios especiales', cursos_malla: 'Cursos de Malla',
+        salidas_terreno: 'Salidas a terreno', charlas: 'Charlas', otros: 'Otros',
+        total_abono: 'Total Abono'
+    };
 
     function renderAbonoPagination(totalPages) {
         if (!abonoPagination) return;
@@ -1361,10 +1349,105 @@ document.addEventListener('DOMContentLoaded', function () {
         renderAbonoPagination(totalPages);
     }
 
+    function applyAbonoSort() {
+        const desc = abonoSortState.startsWith('-');
+        const key = desc ? abonoSortState.slice(1) : abonoSortState;
+        const columnIndex = abonoSortColumns[key];
+        if (columnIndex === undefined) return;
+        abonoRows.sort((rowA, rowB) => {
+            const valueA = rowA.cells[columnIndex]?.dataset.sortValue || '';
+            const valueB = rowB.cells[columnIndex]?.dataset.sortValue || '';
+            const isText = key === 'nombre';
+            const comparison = isText
+                ? valueA.localeCompare(valueB, 'es', { sensitivity: 'base' })
+                : (Number(valueA || -1) - Number(valueB || -1));
+            return desc ? -comparison : comparison;
+        });
+        const body = document.getElementById('abonoTableBody');
+        abonoRows.forEach(row => body.appendChild(row));
+        if (abonoOrderInput) abonoOrderInput.value = abonoSortState;
+    }
+
+    document.querySelectorAll('#abonoTable .abono-sort').forEach(button => {
+        button.addEventListener('click', () => {
+            const key = button.dataset.sortKey;
+            const currentKey = abonoSortState.replace(/^-/, '');
+            abonoSortState = currentKey === key && !abonoSortState.startsWith('-') ? `-${key}` : key;
+            applyAbonoSort();
+            abonoCurrentPage = 1;
+            renderAbonoRows();
+        });
+    });
+
+    if (abonoFilterForm) {
+        abonoFilterForm.addEventListener('submit', () => {
+            if (abonoOrderInput) abonoOrderInput.value = abonoSortState;
+        });
+    }
+    if (periodoAbonoSelect && abonoFilterForm) {
+        periodoAbonoSelect.addEventListener('change', () => {
+            abonoFilterForm.querySelectorAll('[name="fecha_inicio"], [name="fecha_fin"]').forEach(input => { input.value = ''; });
+            abonoFilterForm.requestSubmit();
+        });
+    }
+
+    const abonoDetailModalElement = document.getElementById('abonoDetailModal');
+    const abonoDetailModal = abonoDetailModalElement && window.bootstrap
+        ? bootstrap.Modal.getOrCreateInstance(abonoDetailModalElement)
+        : null;
+    const abonoDetailTitle = document.getElementById('abonoDetailTitle');
+    const abonoDetailBody = document.getElementById('abonoDetailBody');
+    document.querySelectorAll('.abono-count-button').forEach(button => {
+        button.addEventListener('click', async () => {
+            const row = button.closest('.abono-row');
+            const categoria = button.dataset.category;
+            const params = new URLSearchParams(abonoFilterForm ? new FormData(abonoFilterForm) : {});
+            params.set('tab', 'abono');
+            params.set('detalle_usuario', button.dataset.userId);
+            params.set('detalle_abono', categoria);
+            if (abonoDetailTitle) abonoDetailTitle.textContent = `Detalle: ${abonoCategoryLabels[categoria] || 'Asistencia'} · ${row?.dataset.displayName || row?.dataset.nombre || ''}`;
+            if (abonoDetailBody) abonoDetailBody.innerHTML = '<p class="text-muted mb-0">Cargando registros…</p>';
+            abonoDetailModal?.show();
+            try {
+                const response = await fetch(`${window.location.pathname}?${params.toString()}`, {headers: {'X-Requested-With': 'XMLHttpRequest'}});
+                if (!response.ok) throw new Error('No se pudo cargar el detalle.');
+                const data = await response.json();
+                if (!abonoDetailBody) return;
+                abonoDetailBody.replaceChildren();
+                if (!data.eventos?.length) {
+                    const empty = document.createElement('p');
+                    empty.className = 'text-muted mb-0';
+                    empty.textContent = 'No hay actos registrados para esta categoría en el período seleccionado.';
+                    abonoDetailBody.appendChild(empty);
+                    return;
+                }
+                const list = document.createElement('div');
+                list.className = 'list-group list-group-flush';
+                data.eventos.forEach(evento => {
+                    const item = document.createElement('div');
+                    item.className = 'list-group-item px-0';
+                    const title = document.createElement('strong');
+                    title.textContent = evento.nombre || 'Actividad';
+                    const meta = document.createElement('div');
+                    meta.className = 'small text-muted';
+                    meta.textContent = [evento.fecha, evento.tipo, evento.clave].filter(Boolean).join(' · ');
+                    item.append(title, meta);
+                    list.appendChild(item);
+                });
+                abonoDetailBody.appendChild(list);
+            } catch (error) {
+                if (abonoDetailBody) {
+                    abonoDetailBody.textContent = error.message || 'Ocurrió un error al cargar el detalle.';
+                }
+            }
+        });
+    });
+
     if (abonoSearchInput) abonoSearchInput.addEventListener('input', () => {
         abonoCurrentPage = 1;
         renderAbonoRows();
     });
+    applyAbonoSort();
     renderAbonoRows();
 
     // --- Formulario unificado de creación: campos según el tipo ---
