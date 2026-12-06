@@ -3194,7 +3194,10 @@ def emergencias_view(request):
         salidas = salidas.filter(personal_a_cargo__id=usuario_salidas_id)
 
     if usuario_emergencias_id:
-        emergencias = emergencias.filter(oficial_a_cargo__id=usuario_emergencias_id)
+        emergencias = emergencias.filter(
+            Q(oficial_a_cargo__id=usuario_emergencias_id) |
+            Q(registros_operativos__obac_voluntario_id=usuario_emergencias_id)
+        ).distinct()
 
     if nombre_personal:
         emergencias = emergencias.alias(
@@ -3223,11 +3226,25 @@ def emergencias_view(request):
         unidades_por_nombre.setdefault(unidad.nombre.strip().casefold(), []).append(unidad.pk)
 
     registros_por_emergencia = {}
-    for registro in RegistroOperativo.objects.filter(emergencia__in=emergencias).select_related('maquinista').order_by('-creado_en', '-pk'):
+    for registro in RegistroOperativo.objects.filter(emergencia__in=emergencias).select_related('maquinista', 'obac_voluntario').prefetch_related('unidades_asignadas__asistentes').order_by('-creado_en', '-pk'):
         registros_por_emergencia.setdefault(registro.emergencia_id, registro)
+    oficiales_por_nombre = {}
+    for usuario in Usuario.objects.miembros_activos().only('id', 'nombre', 'apellido', 'clave_radial'):
+        for nombre in (usuario.nombre_operativo, usuario.get_full_name()):
+            clave_nombre = re.sub(r'\s+', ' ', nombre).strip().casefold()
+            oficiales_por_nombre.setdefault(clave_nombre, {})[usuario.pk] = usuario
 
     for emergencia in emergencias:
         emergencia.registro_operativo = registros_por_emergencia.get(emergencia.pk)
+        emergencia.oficial_visible = emergencia.oficial_a_cargo or getattr(emergencia.registro_operativo, 'obac_voluntario', None)
+        if not emergencia.oficial_visible:
+            obac_texto = getattr(emergencia.registro_operativo, 'obac', '') or ''
+            if not obac_texto:
+                match_obac = re.search(r'^\s*OBAC:\s*(.*?)\s*$', emergencia.descripcion or '', flags=re.IGNORECASE | re.MULTILINE)
+                obac_texto = match_obac.group(1) if match_obac else ''
+            coincidencias = list(oficiales_por_nombre.get(re.sub(r'\s+', ' ', obac_texto).strip().casefold(), {}).values())
+            if len(coincidencias) == 1:
+                emergencia.oficial_visible = coincidencias[0]
         # Asistentes guardados antes de la asistencia por unidad quedan como
         # asistencia histórica sin carro asignado.
         emergencia.asistencia_anterior = _ordenar_voluntarios(usuario for usuario in emergencia.asistentes.all() if usuario.compania_id)
@@ -3240,12 +3257,18 @@ def emergencias_view(request):
             for detalle in detalles
         }
         unidades_ids = [detalle.unidad_id for detalle in detalles]
-        if not detalles:
-            for nombre in (emergencia.unidades_despachadas or '').replace(';', ',').split(','):
-                coincidencias = unidades_por_nombre.get(nombre.strip().casefold(), [])
-                if len(coincidencias) == 1:
-                    unidades_ids.append(coincidencias[0])
-                    asistencia[str(coincidencias[0])] = []
+        registro = emergencia.registro_operativo
+        if registro:
+            for detalle in registro.unidades_asignadas.all():
+                if detalle.unidad_id not in unidades_ids:
+                    unidades_ids.append(detalle.unidad_id)
+                if not asistencia.get(str(detalle.unidad_id)):
+                    asistencia[str(detalle.unidad_id)] = list(detalle.asistentes.values_list('pk', flat=True))
+        for nombre in (emergencia.unidades_despachadas or '').replace(';', ',').split(','):
+            coincidencias = unidades_por_nombre.get(nombre.strip().casefold(), [])
+            if len(coincidencias) == 1 and coincidencias[0] not in unidades_ids:
+                unidades_ids.append(coincidencias[0])
+                asistencia[str(coincidencias[0])] = []
         emergencia.unidades_ids = unidades_ids
         emergencia.unidades_sin_asistencia = [
             unidades_por_id[unidad_id].nombre
@@ -3298,13 +3321,55 @@ def emergencia_edit_view(request, emergencia_id):
         messages.error(request, 'No tienes permiso para editar esta emergencia.')
         return redirect_to_previous_page(request, reverse('emergencias'))
 
+    registro_operativo = RegistroOperativo.objects.filter(emergencia=emergencia).select_related('maquinista', 'obac_voluntario').prefetch_related('unidades_asignadas__asistentes').order_by('-creado_en', '-pk').first()
+    detalles_emergencia = list(EmergenciaUnidad.objects.filter(emergencia=emergencia).prefetch_related('asistentes'))
     asistencia_guardada = {
         str(detalle.unidad_id): list(detalle.asistentes.values_list('pk', flat=True))
-        for detalle in EmergenciaUnidad.objects.filter(emergencia=emergencia).prefetch_related('asistentes')
+        for detalle in detalles_emergencia
     }
-    unidades_guardadas = list(emergencia.unidades_asistencia.values_list('unidad_id', flat=True))
+    unidades_guardadas = list(dict.fromkeys(detalle.unidad_id for detalle in detalles_emergencia))
+    if registro_operativo:
+        for detalle in registro_operativo.unidades_asignadas.all():
+            if detalle.unidad_id not in unidades_guardadas:
+                unidades_guardadas.append(detalle.unidad_id)
+            if not asistencia_guardada.get(str(detalle.unidad_id)):
+                asistencia_guardada[str(detalle.unidad_id)] = list(detalle.asistentes.values_list('pk', flat=True))
+    unidades_por_nombre = {}
+    for unidad in Vehiculo.objects.all().only('id', 'nombre'):
+        unidades_por_nombre.setdefault(unidad.nombre.strip().casefold(), []).append(unidad.pk)
+    for nombre in (emergencia.unidades_despachadas or '').replace(';', ',').split(','):
+        coincidencias = unidades_por_nombre.get(nombre.strip().casefold(), [])
+        if len(coincidencias) == 1 and coincidencias[0] not in unidades_guardadas:
+            unidades_guardadas.append(coincidencias[0])
+            asistencia_guardada[str(coincidencias[0])] = []
     descripcion_inicial = emergencia.descripcion or ''
-    oficial_inicial = emergencia.oficial_a_cargo_id
+    oficial_inicial = emergencia.oficial_a_cargo_id or (registro_operativo.obac_voluntario_id if registro_operativo else None)
+    apoyos_legacy = []
+    novedades_legacy = ''
+    lineas_descripcion = descripcion_inicial.splitlines()
+    lineas_detalle = []
+    apoyo_choices = dict(RegistroOperativo.APOYO_CHOICES)
+    apoyo_por_etiqueta = {etiqueta.casefold(): clave for clave, etiqueta in RegistroOperativo.APOYO_CHOICES}
+    for linea in lineas_descripcion:
+        limpio = linea.strip()
+        if limpio.casefold().startswith('apoyos:'):
+            valores = limpio.split(':', 1)[1]
+            for valor in valores.split(','):
+                valor = valor.strip()
+                clave = valor if valor in apoyo_choices else apoyo_por_etiqueta.get(valor.casefold())
+                if clave and clave not in apoyos_legacy:
+                    apoyos_legacy.append(clave)
+        elif limpio.casefold() == 'sin novedad':
+            novedades_legacy = limpio
+        else:
+            lineas_detalle.append(linea)
+    descripcion_inicial = '\n'.join(lineas_detalle).strip()
+    if registro_operativo and registro_operativo.informe:
+        descripcion_inicial = registro_operativo.informe
+    apoyos_iniciales = list(registro_operativo.instituciones_apoyo or []) if registro_operativo and registro_operativo.instituciones_apoyo else apoyos_legacy
+    novedades_iniciales = (registro_operativo.novedades_unidad or '').strip() if registro_operativo else ''
+    if not novedades_iniciales:
+        novedades_iniciales = novedades_legacy
     linea_obac = re.search(r'^\s*OBAC:\s*(.*?)\s*$', descripcion_inicial, flags=re.IGNORECASE | re.MULTILINE)
     if linea_obac:
         nombre_obac = re.sub(r'\s+', ' ', linea_obac.group(1)).strip().casefold()
@@ -3332,6 +3397,10 @@ def emergencia_edit_view(request, emergencia_id):
         'asistencia_unidades': json.dumps(asistencia_guardada),
         'descripcion': descripcion_inicial,
         'oficial_a_cargo': oficial_inicial,
+        'instituciones_apoyo': apoyos_iniciales,
+        'apoyo_otro_cuerpo': registro_operativo.apoyo_otro_cuerpo if registro_operativo else '',
+        'apoyo_otros': registro_operativo.apoyo_otros if registro_operativo else '',
+        'novedades_unidad': novedades_iniciales,
     }
     if request.method == 'POST':
         form = EmergenciaForm(request.POST, request.FILES, instance=emergencia, user=request.user)

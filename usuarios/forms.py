@@ -838,10 +838,17 @@ class EmergenciaForm(forms.ModelForm):
     kilometraje_despacho = forms.IntegerField(required=False, min_value=0, widget=forms.NumberInput(attrs={'class': 'form-control', 'min': 0, 'step': 1}))
     kilometraje_llegada = forms.IntegerField(required=False, min_value=0, widget=forms.NumberInput(attrs={'class': 'form-control', 'min': 0, 'step': 1}))
     maquinista = forms.ModelChoiceField(queryset=Usuario.objects.none(), required=False, widget=forms.Select(attrs={'class': 'form-select'}))
+    instituciones_apoyo = forms.MultipleChoiceField(
+        label='Apoyo de otras instituciones', choices=RegistroOperativo.APOYO_CHOICES,
+        required=False, widget=forms.CheckboxSelectMultiple,
+    )
+    apoyo_otro_cuerpo = forms.CharField(required=False, max_length=160, widget=forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Nombre del Cuerpo de Bomberos'}))
+    apoyo_otros = forms.CharField(required=False, max_length=255, widget=forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Especifica la institución'}))
+    novedades_unidad = forms.CharField(required=False, widget=forms.Textarea(attrs={'class': 'form-control', 'rows': 3, 'placeholder': 'Indica las novedades o “Sin novedad”'}))
 
     class Meta:
         model = Emergencia
-        fields = ['tipo', 'direccion', 'fecha_hora_alarma', 'descripcion', 'unidades', 'asistencia_unidades', 'oficial_a_cargo', 'estado', 'documento_adjunto']
+        fields = ['tipo', 'direccion', 'fecha_hora_alarma', 'descripcion', 'unidades', 'asistencia_unidades', 'oficial_a_cargo', 'estado', 'documento_adjunto', 'instituciones_apoyo', 'apoyo_otro_cuerpo', 'apoyo_otros', 'novedades_unidad']
         widgets = {
             'tipo': forms.Select(attrs={'class': 'form-select'}),
             'direccion': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Calle Falsa 123, Comuna'}),
@@ -884,6 +891,9 @@ class EmergenciaForm(forms.ModelForm):
         registro_operativo = RegistroOperativo.objects.filter(emergencia_id=self.instance.pk).select_related('maquinista').order_by('-creado_en', '-pk').first() if self.instance.pk else None
         alarma = self.instance.fecha_hora_alarma if self.instance.pk else None
         if registro_operativo:
+            if registro_operativo.obac_voluntario_id and not self.fields['oficial_a_cargo'].queryset.filter(pk=registro_operativo.obac_voluntario_id).exists():
+                self.fields['oficial_a_cargo'].queryset = self.fields['oficial_a_cargo'].queryset | Usuario.objects.filter(pk=registro_operativo.obac_voluntario_id)
+            self.initial.setdefault('oficial_a_cargo', registro_operativo.obac_voluntario_id)
             self.initial.setdefault('fecha_termino', registro_operativo.fecha_termino)
             self.initial.setdefault('hora_despacho', registro_operativo.hora_despacho)
             self.initial.setdefault('hora_llegada', registro_operativo.hora_llegada)
@@ -946,6 +956,11 @@ class EmergenciaForm(forms.ModelForm):
         )
         if usuarios_ids - usuarios_activos:
             self.add_error('asistencia_unidades', 'La lista incluye usuarios inactivos o inexistentes.')
+        apoyos = set(cleaned_data.get('instituciones_apoyo') or [])
+        if 'otro_cuerpo' in apoyos and not cleaned_data.get('apoyo_otro_cuerpo'):
+            self.add_error('apoyo_otro_cuerpo', 'Indica el nombre del Cuerpo de Bomberos.')
+        if 'otros' in apoyos and not cleaned_data.get('apoyo_otros'):
+            self.add_error('apoyo_otros', 'Describe la institución de apoyo.')
         se_guarda_completo = 'guardar_completo' in self.data or (
             'guardar_incompleto' not in self.data
             and (not self.instance.pk or self.instance.registro_completado)
@@ -1015,6 +1030,10 @@ class EmergenciaForm(forms.ModelForm):
         registro.obac = emergencia.oficial_a_cargo.get_full_name() if emergencia.oficial_a_cargo_id else ''
         registro.obac_voluntario = emergencia.oficial_a_cargo
         registro.informe = emergencia.descripcion or ''
+        registro.instituciones_apoyo = self.cleaned_data.get('instituciones_apoyo') or []
+        registro.apoyo_otro_cuerpo = (self.cleaned_data.get('apoyo_otro_cuerpo') or '').strip()
+        registro.apoyo_otros = (self.cleaned_data.get('apoyo_otros') or '').strip()
+        registro.novedades_unidad = (self.cleaned_data.get('novedades_unidad') or '').strip()
         registro.save()
         asistencia = self.cleaned_data.get('asistencia_unidades') or {}
         unidad_ids = {unidad.pk for unidad in unidades}

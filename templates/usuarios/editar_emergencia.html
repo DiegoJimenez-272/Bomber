@@ -78,10 +78,27 @@
                     <div class="form-text">Este campo es independiente del maquinista.</div>
                 </div>
 
+                <div class="col-12"><h2 class="h6 fw-bold border-bottom pb-2 mt-2 mb-0">Apoyo de otras instituciones</h2></div>
+                <div class="col-12">
+                    <div class="row row-cols-2 row-cols-md-3 g-2 p-2 border rounded">{% for checkbox in form.instituciones_apoyo %}<div class="form-check">{{ checkbox.tag }}<label class="form-check-label" for="{{ checkbox.id_for_label }}">{{ checkbox.choice_label }}</label></div>{% endfor %}</div>
+                    {{ form.instituciones_apoyo.errors }}
+                </div>
+                <div class="col-12 col-md-6" data-emergency-support-detail="otro_cuerpo">
+                    <label for="{{ form.apoyo_otro_cuerpo.id_for_label }}" class="form-label">Nombre del Cuerpo de Bomberos</label>
+                    {{ form.apoyo_otro_cuerpo }}{{ form.apoyo_otro_cuerpo.errors }}
+                </div>
+                <div class="col-12 col-md-6" data-emergency-support-detail="otros">
+                    <label for="{{ form.apoyo_otros.id_for_label }}" class="form-label">Otra institución</label>
+                    {{ form.apoyo_otros }}{{ form.apoyo_otros.errors }}
+                </div>
                 <div class="col-12"><h2 class="h6 fw-bold border-bottom pb-2 mt-2 mb-0">Detalles y respaldo</h2></div>
                 <div class="col-12">
-                    <label for="{{ form.descripcion.id_for_label }}" class="form-label">Detalles del incidente / novedades</label>
+                    <label for="{{ form.descripcion.id_for_label }}" class="form-label">Detalles del incidente</label>
                     {{ form.descripcion }}{{ form.descripcion.errors }}
+                </div>
+                <div class="col-12">
+                    <label for="{{ form.novedades_unidad.id_for_label }}" class="form-label">Novedades de la unidad</label>
+                    {{ form.novedades_unidad }}{{ form.novedades_unidad.errors }}
                 </div>
                 <div class="col-12">
                     <label for="{{ form.documento_adjunto.id_for_label }}" class="form-label">Documento adjunto (opcional)</label>
@@ -194,6 +211,17 @@ document.addEventListener('DOMContentLoaded', function () {
     const initialUnits = JSON.parse(document.getElementById('emergency-edit-units').textContent);
     if (initialUnits.length) initialUnits.forEach((id) => addGroup(id, selectedAttendance[String(id)] || []));
     else addGroup();
+    const supportInputs = Array.from(document.querySelectorAll('[name="instituciones_apoyo"]'));
+    const updateSupportDetails = () => {
+        document.querySelectorAll('[data-emergency-support-detail]').forEach((wrapper) => {
+            const key = wrapper.dataset.emergencySupportDetail;
+            const selected = supportInputs.some((input) => input.value === key && input.checked);
+            wrapper.hidden = !selected;
+            if (!selected) wrapper.querySelector('input').value = '';
+        });
+    };
+    supportInputs.forEach((input) => input.addEventListener('change', updateSupportDetails));
+    updateSupportDetails();
     form.addEventListener('submit', sync);
 });
 </script>
