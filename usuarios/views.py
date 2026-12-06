@@ -3600,85 +3600,108 @@ def capacitaciones_view(request):
     fecha_inicio_filtro = request.GET.get('fecha_inicio', '')
     fecha_fin_filtro = request.GET.get('fecha_fin', '')
     compania_filtro = request.GET.get('compania', '')
-    
-    base_filter = Q()
-    base_filter_em = Q()
-    base_filter_em_unidad = Q()
-    base_filter_salida_asistente = Q()
-    base_filter_salida_responsable = Q()
-    if fecha_inicio_filtro:
-        base_filter &= Q(capacitaciones_asistidas__fecha_inicio__gte=fecha_inicio_filtro)
-        base_filter_em &= Q(emergencias_asistidas__fecha_hora_alarma__gte=fecha_inicio_filtro)
-        base_filter_em_unidad &= Q(asistencias_emergencias_unidad__emergencia__fecha_hora_alarma__gte=fecha_inicio_filtro)
-        base_filter_salida_asistente &= Q(asistencias_salidas_terreno__salida__fecha_hora_salida__gte=fecha_inicio_filtro)
-        base_filter_salida_responsable &= Q(salidas_a_cargo__fecha_hora_salida__gte=fecha_inicio_filtro)
-    if fecha_fin_filtro:
-        # Añadir un día para incluir todo el día final (si se pasa solo la fecha)
-        base_filter &= Q(capacitaciones_asistidas__fecha_inicio__lte=f"{fecha_fin_filtro} 23:59:59")
-        base_filter_em &= Q(emergencias_asistidas__fecha_hora_alarma__lte=f"{fecha_fin_filtro} 23:59:59")
-        base_filter_em_unidad &= Q(asistencias_emergencias_unidad__emergencia__fecha_hora_alarma__lte=f"{fecha_fin_filtro} 23:59:59")
-        base_filter_salida_asistente &= Q(asistencias_salidas_terreno__salida__fecha_hora_salida__lte=f"{fecha_fin_filtro} 23:59:59")
-        base_filter_salida_responsable &= Q(salidas_a_cargo__fecha_hora_salida__lte=f"{fecha_fin_filtro} 23:59:59")
 
     usuarios_abono = Usuario.objects.miembros_activos().select_related('compania')
     if compania_filtro:
         if compania_filtro.isdigit():
             usuarios_abono = usuarios_abono.filter(compania_id=compania_filtro)
 
-    emergencias_directas = Count('emergencias_asistidas', filter=base_filter_em, distinct=True)
-    emergencias_por_unidad = Count(
-        'asistencias_emergencias_unidad__emergencia',
-        filter=base_filter_em_unidad,
-        distinct=True,
-    )
-    emergencias_duplicadas = Count(
-        'emergencias_asistidas',
-        filter=base_filter_em & Q(emergencias_asistidas__unidades_asistencia__asistentes=F('pk')),
-        distinct=True,
-    )
-    total_emergencias = emergencias_directas + emergencias_por_unidad - emergencias_duplicadas
-
-    lista_abono = usuarios_abono.annotate(
-        total_cursos=Count('capacitaciones_asistidas', filter=base_filter & Q(capacitaciones_asistidas__tipo_actividad='Curso'), distinct=True),
-        total_reuniones=Count('capacitaciones_asistidas', filter=base_filter & Q(capacitaciones_asistidas__tipo_actividad='Reunión'), distinct=True),
-        total_ejercicios_compania=Count('capacitaciones_asistidas', filter=base_filter & Q(capacitaciones_asistidas__tipo_actividad='Ejercicio de compañía'), distinct=True),
-        total_campanas_economicas=Count('capacitaciones_asistidas', filter=base_filter & Q(capacitaciones_asistidas__tipo_actividad='Campaña económica'), distinct=True),
-        total_charlas=Count('capacitaciones_asistidas', filter=base_filter & Q(capacitaciones_asistidas__tipo_actividad='Charla'), distinct=True),
-        total_salidas_terreno=(
-            Count('asistencias_salidas_terreno__salida', filter=base_filter_salida_asistente, distinct=True)
-            + Count('salidas_a_cargo', filter=base_filter_salida_responsable, distinct=True)
-            - Count(
-                'salidas_a_cargo',
-                filter=base_filter_salida_responsable & Q(salidas_a_cargo__asistencias_unidades__asistentes=F('pk')),
-                distinct=True,
-            )
-        ),
-        total_otros=Count('capacitaciones_asistidas', filter=base_filter & Q(capacitaciones_asistidas__tipo_actividad='Otro'), distinct=True),
-        total_emergencias=total_emergencias,
-        total_general=(
-            Count('capacitaciones_asistidas', filter=base_filter & ~Q(capacitaciones_asistidas__tipo_actividad='Visita'), distinct=True)
-            + total_emergencias
-            + Count('asistencias_salidas_terreno__salida', filter=base_filter_salida_asistente, distinct=True)
-            + Count('salidas_a_cargo', filter=base_filter_salida_responsable, distinct=True)
-            - Count(
-                'salidas_a_cargo',
-                filter=base_filter_salida_responsable & Q(salidas_a_cargo__asistencias_unidades__asistentes=F('pk')),
-                distinct=True,
-            )
-        )
-    ).order_by('nombre')
-
-    # Porcentajes de abono: el denominador se obtiene de convocatorias dirigidas
-    # a la compañía y solo se cuenta dentro de cada período de estado, sin bajas
-    # ni licencias/permisos vigentes.
     estado_abono_filtro = request.GET.get('estado_abono', '')
     puede_ver_rut_abono = request.user.is_superuser or bool(getattr(request.user, 'rol', None) and request.user.rol.ver_rut_voluntarios)
     estado_abono_actual = EstadoVoluntario.objects.filter(voluntario_id=OuterRef('pk')).order_by('-fecha', '-creado_en', '-id').values('estado')[:1]
-    lista_abono = lista_abono.annotate(estado_actual=Subquery(estado_abono_actual))
+    lista_abono = usuarios_abono.annotate(estado_actual=Subquery(estado_abono_actual)).order_by('nombre')
     if estado_abono_filtro in {'aspirante', 'voluntario'}:
         lista_abono = lista_abono.filter(estado_actual=estado_abono_filtro)
     filas_abono = list(lista_abono)
     ids_abono = {usuario.pk for usuario in filas_abono}
+
+    # Los conteos se consultan por separado para evitar que las múltiples
+    # relaciones M2M de cursos, emergencias y salidas formen un join gigante
+    # que haga que MySQL agote su espacio temporal.
+    conteos_abono = {
+        usuario_id: {
+            'total_cursos': 0,
+            'total_reuniones': 0,
+            'total_ejercicios_compania': 0,
+            'total_campanas_economicas': 0,
+            'total_charlas': 0,
+            'total_otros': 0,
+            'total_actividades': 0,
+            'emergencias': set(),
+            'salidas': set(),
+        }
+        for usuario_id in ids_abono
+    }
+    if ids_abono:
+        actividades_abono = Capacitacion.objects.exclude(tipo_actividad='Visita')
+        if fecha_inicio_filtro:
+            actividades_abono = actividades_abono.filter(fecha_inicio__gte=fecha_inicio_filtro)
+        if fecha_fin_filtro:
+            actividades_abono = actividades_abono.filter(fecha_inicio__lte=f"{fecha_fin_filtro} 23:59:59")
+        for usuario_id, _actividad_id, tipo_actividad in actividades_abono.filter(
+            asistentes__id__in=ids_abono
+        ).values_list('asistentes__id', 'id', 'tipo_actividad').distinct().iterator():
+            conteos = conteos_abono[usuario_id]
+            conteos['total_actividades'] += 1
+            categoria = {
+                'Curso': 'total_cursos',
+                'Reunión': 'total_reuniones',
+                'Ejercicio de compañía': 'total_ejercicios_compania',
+                'Campaña económica': 'total_campanas_economicas',
+                'Charla': 'total_charlas',
+                'Otro': 'total_otros',
+            }.get(tipo_actividad)
+            if categoria:
+                conteos[categoria] += 1
+
+        emergencias_abono = Emergencia.objects.all()
+        if fecha_inicio_filtro:
+            emergencias_abono = emergencias_abono.filter(fecha_hora_alarma__gte=fecha_inicio_filtro)
+        if fecha_fin_filtro:
+            emergencias_abono = emergencias_abono.filter(fecha_hora_alarma__lte=f"{fecha_fin_filtro} 23:59:59")
+        asistencias_directas = emergencias_abono.filter(asistentes__id__in=ids_abono).values_list(
+            'id', 'asistentes__id'
+        ).distinct().iterator()
+        for emergencia_id, usuario_id in asistencias_directas:
+            conteos_abono[usuario_id]['emergencias'].add(emergencia_id)
+        asistencias_por_unidad = EmergenciaUnidad.objects.filter(
+            emergencia__in=emergencias_abono,
+            asistentes__id__in=ids_abono,
+        ).values_list('emergencia_id', 'asistentes__id').distinct().iterator()
+        for emergencia_id, usuario_id in asistencias_por_unidad:
+            conteos_abono[usuario_id]['emergencias'].add(emergencia_id)
+
+        salidas_abono = SalidaTerreno.objects.all()
+        if fecha_inicio_filtro:
+            salidas_abono = salidas_abono.filter(fecha_hora_salida__gte=fecha_inicio_filtro)
+        if fecha_fin_filtro:
+            salidas_abono = salidas_abono.filter(fecha_hora_salida__lte=f"{fecha_fin_filtro} 23:59:59")
+        asistencias_salidas = SalidaTerrenoUnidad.objects.filter(
+            salida__in=salidas_abono,
+            asistentes__id__in=ids_abono,
+        ).values_list('salida_id', 'asistentes__id').distinct().iterator()
+        for salida_id, usuario_id in asistencias_salidas:
+            conteos_abono[usuario_id]['salidas'].add(salida_id)
+        salidas_a_cargo = salidas_abono.filter(personal_a_cargo_id__in=ids_abono).values_list(
+            'id', 'personal_a_cargo_id'
+        ).iterator()
+        for salida_id, usuario_id in salidas_a_cargo:
+            conteos_abono[usuario_id]['salidas'].add(salida_id)
+
+    for usuario in filas_abono:
+        conteos = conteos_abono[usuario.pk]
+        usuario.total_cursos = conteos['total_cursos']
+        usuario.total_reuniones = conteos['total_reuniones']
+        usuario.total_ejercicios_compania = conteos['total_ejercicios_compania']
+        usuario.total_campanas_economicas = conteos['total_campanas_economicas']
+        usuario.total_charlas = conteos['total_charlas']
+        usuario.total_otros = conteos['total_otros']
+        usuario.total_emergencias = len(conteos['emergencias'])
+        usuario.total_salidas_terreno = len(conteos['salidas'])
+        usuario.total_general = (
+            conteos['total_actividades'] + usuario.total_emergencias + usuario.total_salidas_terreno
+        )
+
     eventos_convocados = []
     companias_abono = {usuario.compania_id for usuario in filas_abono if usuario.compania_id}
     filtro_eventos_cap = Q()
