@@ -454,6 +454,7 @@ document.addEventListener('DOMContentLoaded', function () {
         updateConditionalFields();
         updateChecklist();
         updatePractice();
+        filtrarAutorizantes();
     }
     function actualizarOpcionesClave(valorAnterior = '') {
         const opciones = clavesPorFamilia[familiaCodigo.value] || [];
@@ -475,6 +476,10 @@ document.addEventListener('DOMContentLoaded', function () {
     document.querySelectorAll('[data-filter-checks]').forEach((buscador) => {
         const nombre = buscador.dataset.filterChecks;
         buscador.addEventListener('input', () => {
+            if (nombre === 'autorizado_por') {
+                filtrarAutorizantes();
+                return;
+            }
             const consulta = buscador.value.toLocaleLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
             document.querySelectorAll(`[name="${nombre}"]`).forEach((input) => {
                 const fila = input.closest('[data-authorized-row]');
@@ -482,6 +487,22 @@ document.addEventListener('DOMContentLoaded', function () {
             });
         });
     });
+    function filtrarAutorizantes() {
+        const buscador = document.querySelector('[data-filter-checks="autorizado_por"]');
+        const consulta = (buscador?.value || '').toLocaleLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+        const clavesPermitidas = new Set(['6', '7', '1', '2', '41', '42', '43', '101', '102', '201', '202', '301', '302']);
+        const filtrarPorClave = tipo.value === 'practica_maquinista';
+        document.querySelectorAll('[name="autorizado_por"]').forEach((input) => {
+            const fila = input.closest('[data-authorized-row]');
+            if (!fila) return;
+            const texto = fila.textContent.toLocaleLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+            const clave = texto.split('·')[0].trim();
+            const clavePermitida = !filtrarPorClave || clavesPermitidas.has(clave);
+            const coincideBusqueda = !consulta || texto.includes(consulta);
+            if (!clavePermitida && input.checked) input.checked = false;
+            fila.hidden = !clavePermitida || !coincideBusqueda;
+        });
+    }
     function updateConditionalFields() {
         const detalleCodigoWrap = document.querySelector('[data-operacion-field="detalle_codigo"]');
         if (detalleCodigoWrap) detalleCodigoWrap.hidden = !['emergencia','emergencia_vehicular','servicio_especial'].includes(tipo.value) || codigo.value !== 'otro';

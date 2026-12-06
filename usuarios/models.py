@@ -862,7 +862,7 @@ class RegistroOperativo(models.Model):
     TIPO_CHOICES = [
         ('emergencia', 'Emergencia'),
         ('emergencia_vehicular', 'Emergencia vehicular (10-4)'),
-        ('servicio_especial', 'Servicio especial'),
+        ('servicio_especial', 'Servicio Especial (10-27)'),
         ('practica_maquinista', 'Práctica de aspirante a maquinista (6-18)'),
         ('rodaje', 'Rodaje'),
         ('se_dirige_6_13', 'Se dirige a (6-13)'),

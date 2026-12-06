@@ -167,6 +167,9 @@ CLAVES_POR_FAMILIA = {
 
 
 class RegistroOperativoForm(forms.ModelForm):
+    CLAVES_AUTORIZANTES_PRACTICA = {
+        '6', '7', '1', '2', '41', '42', '43', '101', '102', '201', '202', '301', '302',
+    }
     codigo = forms.ChoiceField(label='Código / tipo', choices=(), required=False, widget=forms.Select(attrs={'class': 'form-select'}))
     familia_codigo = forms.ChoiceField(label='Familia de clave', choices=FAMILIAS_CLAVES_EMERGENCIA, required=False, widget=forms.Select(attrs={'class': 'form-select'}))
     detalle_codigo = forms.CharField(label='Especifica el tipo "Otro"', required=False, widget=forms.TextInput(attrs={'class': 'form-control', 'maxlength': 255}))
@@ -317,7 +320,10 @@ class RegistroOperativoForm(forms.ModelForm):
         self.fields['instructor'].queryset = miembros
         self.fields['obac_voluntario'].queryset = miembros
         self.fields['aspirante_voluntario'].queryset = miembros.filter(especialidades__slug='aspirante_maquinista', especialidades__activa=True).distinct()
-        self.fields['autorizado_por'].queryset = miembros
+        autorizantes = miembros
+        if tipo == 'practica_maquinista':
+            autorizantes = autorizantes.filter(clave_radial__in=self.CLAVES_AUTORIZANTES_PRACTICA)
+        self.fields['autorizado_por'].queryset = autorizantes
         self.fields['asistentes'].queryset = miembros
         self.fields['maquinista'].label_from_instance = lambda usuario: usuario.nombre_operativo
         self.fields['instructor'].label_from_instance = lambda usuario: usuario.nombre_operativo
@@ -503,7 +509,7 @@ class RegistroOperativoForm(forms.ModelForm):
             if tipo in TIPOS_EMERGENCIA and not data.get('codigo'):
                 self.add_error('codigo', 'Selecciona el código de la emergencia.')
             if tipo == 'servicio_especial' and not data.get('codigo'):
-                self.add_error('codigo', 'Selecciona el tipo de servicio especial.')
+                self.add_error('codigo', 'Selecciona el subtipo de Servicio Especial (10-27).')
             if tipo in {'emergencia', 'emergencia_vehicular', 'servicio_especial', 'rodaje', 'se_dirige_6_13', 'rodaje_6_13'} and not data.get('obac_voluntario'):
                 self.add_error('obac_voluntario', 'Selecciona el OBAC responsable.')
             if tipo == 'emergencia_vehicular':
