@@ -5000,6 +5000,7 @@ def perfil_view(request):
 
 
     capacitaciones_asistidas = user.capacitaciones_asistidas.all()
+    cursos_malla_asignados = user.ramos_malla_curricular.all().order_by('nivel', 'orden', 'nombre')
     reuniones_asistidas = capacitaciones_asistidas.filter(tipo_actividad='Reunión').order_by('-fecha_inicio')
     if user.es_programador:
         salidas_participadas = SalidaTerreno.objects.none()
@@ -5024,6 +5025,7 @@ def perfil_view(request):
         'perfil_form': perfil_form,
 'user': user, 
         'capacitaciones_asistidas': capacitaciones_asistidas,
+        'cursos_malla_asignados': cursos_malla_asignados,
         'reuniones_asistidas': reuniones_asistidas,
         'salidas_participadas': salidas_participadas,
         'emergencias_participadas': emergencias_participadas,

@@ -307,8 +307,33 @@
 
                     <!-- Pestaña Mis Capacitaciones -->
                     <div class="tab-pane fade" id="capacitaciones" role="tabpanel">
-                        <div class="d-flex align-items-center mb-4">
-                            <h5 class="mb-0 fw-bold">Historial de Cursos Realizados</h5>
+                        <div class="mb-4">
+                            <h5 class="fw-bold mb-3">Cursos de la Malla Curricular <span class="badge bg-danger-subtle text-danger">{{ cursos_malla_asignados|length }}</span></h5>
+                            <div class="list-group">
+                                {% for curso in cursos_malla_asignados %}
+                                <div class="list-group-item border-0 shadow-sm mb-2 rounded">
+                                    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+                                        <div>
+                                            <h6 class="mb-1 fw-bold text-danger">{{ curso.nombre }}</h6>
+                                            <small class="text-muted">{{ curso.nivel }}</small>
+                                        </div>
+                                        <div class="d-flex gap-1 flex-wrap">
+                                            <span class="badge text-bg-success">Asignado</span>
+                                            {% if curso.aula_virtual %}<span class="badge text-bg-info">Aula virtual</span>{% endif %}
+                                            {% if not curso.activo %}<span class="badge text-bg-secondary">Histórico</span>{% endif %}
+                                        </div>
+                                    </div>
+                                </div>
+                                {% empty %}
+                                <div class="text-center p-3 text-muted border rounded">
+                                    <i class="bi bi-journal-x me-1"></i>No tienes cursos asignados desde la Malla Curricular.
+                                </div>
+                                {% endfor %}
+                            </div>
+                        </div>
+
+                        <div class="d-flex align-items-center mb-3">
+                            <h5 class="mb-0 fw-bold">Capacitaciones asistidas</h5>
                         </div>
                         <div class="list-group">
                             {% for cap in capacitaciones_asistidas %}
