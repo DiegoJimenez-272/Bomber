@@ -845,7 +845,7 @@ class EmergenciaForm(forms.ModelForm):
         widgets = {
             'tipo': forms.Select(attrs={'class': 'form-select'}),
             'direccion': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Calle Falsa 123, Comuna'}),
-            'fecha_hora_alarma': forms.DateTimeInput(attrs={'class': 'form-control', 'type': 'datetime-local'}),
+            'fecha_hora_alarma': forms.DateTimeInput(format='%Y-%m-%dT%H:%M', attrs={'class': 'form-control', 'type': 'datetime-local'}),
             'descripcion': forms.Textarea(attrs={'class': 'form-control', 'rows': 4, 'placeholder': 'Detalles del incidente, puntos de referencia, etc.'}),
             'oficial_a_cargo': forms.Select(attrs={'class': 'form-select'}),
             'estado': forms.Select(attrs={'class': 'form-select'}),
@@ -871,7 +871,10 @@ class EmergenciaForm(forms.ModelForm):
         unidades = Vehiculo.objects.select_related('compania').order_by('compania__nombre', 'nombre')
         self.fields['unidades'].queryset = unidades
         self.fields['unidades'].label_from_instance = lambda unidad: f"{unidad.nombre} — {unidad.compania.nombre}"
-        self.fields['oficial_a_cargo'].queryset = Usuario.objects.miembros_activos().order_by('apellido', 'nombre')
+        oficiales_activos = Usuario.objects.miembros_activos().order_by('apellido', 'nombre')
+        self.fields['oficial_a_cargo'].queryset = oficiales_activos
+        if self.instance.pk and self.instance.oficial_a_cargo_id and not oficiales_activos.filter(pk=self.instance.oficial_a_cargo_id).exists():
+            self.fields['oficial_a_cargo'].queryset = oficiales_activos | Usuario.objects.filter(pk=self.instance.oficial_a_cargo_id)
         self.fields['oficial_a_cargo'].empty_label = "Seleccionar oficial a cargo"
         self.fields['oficial_a_cargo'].label_from_instance = lambda usuario: usuario.nombre_operativo
         maquinistas = Usuario.objects.miembros_activos().filter(especialidades__slug='maquinista', especialidades__activa=True).order_by('clave_radial', 'apellido', 'nombre').distinct()

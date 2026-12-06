@@ -177,26 +177,9 @@
                                 {% endif %}
                                 {% if request.user.is_superuser or request.user.rol.editar_emergencias %}
                                 <div class="btn-group" role="group">
-                                    <button type="button" class="btn btn-sm btn-outline-primary"
-                                            data-bs-toggle="modal"
-                                            data-bs-target="#editEmergenciaModal"
-                                            data-emergencia-id="{{ emergencia.id }}"
-                                            data-emergencia-tipo="{{ emergencia.tipo }}"
-                                            data-emergencia-direccion="{{ emergencia.direccion }}"
-                                            data-emergencia-fecha_hora_alarma="{{ emergencia.fecha_hora_alarma|date:'Y-m-d\TH:i' }}"
-                                            data-emergencia-fecha-termino="{{ emergencia.registro_operativo.fecha_termino|default:emergencia.fecha_hora_alarma|date:'Y-m-d' }}"
-                                            data-emergencia-hora-despacho="{{ emergencia.registro_operativo.hora_despacho|default:emergencia.fecha_hora_alarma|time:'H:i' }}"
-                                            data-emergencia-hora-llegada="{{ emergencia.registro_operativo.hora_llegada|time:'H:i' }}"
-                                            data-emergencia-kilometraje-despacho="{{ emergencia.registro_operativo.kilometraje_despacho|default_if_none:'' }}"
-                                            data-emergencia-kilometraje-llegada="{{ emergencia.registro_operativo.kilometraje_llegada|default_if_none:'' }}"
-                                            data-emergencia-maquinista="{{ emergencia.registro_operativo.maquinista_id|default_if_none:'' }}"
-                                            data-emergencia-descripcion="{{ emergencia.descripcion }}"
-                                            data-emergencia-oficial_a_cargo="{{ emergencia.oficial_a_cargo.id }}"
-                                            data-emergencia-estado="{{ emergencia.estado }}"
-                                            data-emergencia-unidades="{% for unidad_id in emergencia.unidades_ids %}{{ unidad_id }}{% if not forloop.last %},{% endif %}{% endfor %}"
-                                            data-emergencia-asistencia="{{ emergencia.asistencia_unidades_json }}">
+                                    <a class="btn btn-sm btn-outline-primary" href="{% url 'emergencia_edit' emergencia.id %}" aria-label="Editar emergencia">
                                         <i class="bi bi-pencil-fill"></i>
-                                    </button>
+                                    </a>
                                     <button type="button" class="btn btn-sm btn-outline-danger"
                                             data-bs-toggle="modal"
                                             data-bs-target="#deleteEmergenciaModal"
@@ -254,18 +237,7 @@
                         <div class="d-flex flex-wrap gap-2 mt-3 pt-3 border-top">
                             {% if emergencia.documento_adjunto %}<a href="{{ emergencia.documento_adjunto.url }}" target="_blank" class="btn btn-sm btn-outline-secondary flex-fill"><i class="bi bi-paperclip me-1"></i>Adjunto</a>{% endif %}
                             {% if request.user.is_superuser or request.user.rol.editar_emergencias %}
-                            <button type="button" class="btn btn-sm btn-outline-danger flex-fill" data-bs-toggle="modal" data-bs-target="#editEmergenciaModal"
-                                    data-emergencia-id="{{ emergencia.id }}" data-emergencia-tipo="{{ emergencia.tipo }}"
-                                    data-emergencia-direccion="{{ emergencia.direccion }}" data-emergencia-fecha_hora_alarma="{{ emergencia.fecha_hora_alarma|date:'Y-m-d\TH:i' }}"
-                                    data-emergencia-fecha-termino="{{ emergencia.registro_operativo.fecha_termino|default:emergencia.fecha_hora_alarma|date:'Y-m-d' }}"
-                                    data-emergencia-hora-despacho="{{ emergencia.registro_operativo.hora_despacho|default:emergencia.fecha_hora_alarma|time:'H:i' }}"
-                                    data-emergencia-hora-llegada="{{ emergencia.registro_operativo.hora_llegada|time:'H:i' }}"
-                                    data-emergencia-kilometraje-despacho="{{ emergencia.registro_operativo.kilometraje_despacho|default_if_none:'' }}"
-                                    data-emergencia-kilometraje-llegada="{{ emergencia.registro_operativo.kilometraje_llegada|default_if_none:'' }}"
-                                    data-emergencia-maquinista="{{ emergencia.registro_operativo.maquinista_id|default_if_none:'' }}"
-                                    data-emergencia-descripcion="{{ emergencia.descripcion }}" data-emergencia-oficial_a_cargo="{{ emergencia.oficial_a_cargo.id }}"
-                                    data-emergencia-estado="{{ emergencia.estado }}" data-emergencia-unidades="{% for unidad_id in emergencia.unidades_ids %}{{ unidad_id }}{% if not forloop.last %},{% endif %}{% endfor %}"
-                                    data-emergencia-asistencia="{{ emergencia.asistencia_unidades_json }}"><i class="bi bi-pencil-fill me-1"></i>Editar</button>
+                            <a class="btn btn-sm btn-outline-danger flex-fill" href="{% url 'emergencia_edit' emergencia.id %}"><i class="bi bi-pencil-fill me-1"></i>Editar</a>
                             <button type="button" class="btn btn-sm btn-outline-secondary flex-fill" data-bs-toggle="modal" data-bs-target="#deleteEmergenciaModal" data-emergencia-id="{{ emergencia.id }}" data-emergencia-tipo="{{ emergencia.get_tipo_display }}"><i class="bi bi-trash-fill me-1"></i>Eliminar</button>
                             {% endif %}
                         </div>
@@ -738,107 +710,6 @@ document.addEventListener('DOMContentLoaded', function () {
 </div>
 {% endif %}
 
-<!-- Modal Editar Emergencia -->
-<div class="modal fade" id="editEmergenciaModal" tabindex="-1" aria-labelledby="editEmergenciaModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-lg">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title" id="editEmergenciaModalLabel">Editar Emergencia</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-            <form id="editEmergenciaForm" method="post" enctype="multipart/form-data" novalidate>
-                {% csrf_token %}
-                <div class="modal-body">
-                    <div class="row g-3">
-                        <div class="col-md-6">
-                            <label for="edit_tipo" class="form-label">Tipo</label>
-                            <select id="edit_tipo" name="tipo" class="form-select">
-                                {% for choice in form.tipo.field.choices %}<option value="{{ choice.0 }}">{{ choice.1 }}</option>{% endfor %}
-                            </select>
-                        </div>
-                        <div class="col-md-6">
-                            <label for="edit_direccion" class="form-label">Dirección</label>
-                            <input type="text" id="edit_direccion" name="direccion" class="form-control">
-                        </div>
-                        <div class="col-md-6">
-                            <label for="edit_fecha_hora_alarma" class="form-label">Fecha y Hora de Alarma</label>
-                            <input type="datetime-local" id="edit_fecha_hora_alarma" name="fecha_hora_alarma" class="form-control">
-                        </div>
-                        <div class="col-md-6">
-                            <label for="edit_fecha_termino" class="form-label">Fecha de llegada (si cambia de día)</label>
-                            <input type="date" id="edit_fecha_termino" name="fecha_termino" class="form-control">
-                        </div>
-                        <div class="col-md-6">
-                            <label for="edit_hora_despacho" class="form-label">Hora de despacho</label>
-                            <input type="time" id="edit_hora_despacho" name="hora_despacho" class="form-control">
-                        </div>
-                        <div class="col-md-6">
-                            <label for="edit_hora_llegada" class="form-label">Hora de llegada</label>
-                            <input type="time" id="edit_hora_llegada" name="hora_llegada" class="form-control">
-                        </div>
-                        <div class="col-md-6">
-                            <label for="edit_kilometraje_despacho" class="form-label">Kilometraje de despacho</label>
-                            <input type="number" min="0" step="1" id="edit_kilometraje_despacho" name="kilometraje_despacho" class="form-control">
-                        </div>
-                        <div class="col-md-6">
-                            <label for="edit_kilometraje_llegada" class="form-label">Kilometraje de llegada</label>
-                            <input type="number" min="0" step="1" id="edit_kilometraje_llegada" name="kilometraje_llegada" class="form-control">
-                        </div>
-                        <div class="col-md-6">
-                            <label for="edit_maquinista" class="form-label">Maquinista <span class="text-danger">*</span></label>
-                            <select id="edit_maquinista" name="maquinista" class="form-select">
-                                {% for choice in form.maquinista.field.choices %}<option value="{{ choice.0 }}">{{ choice.1 }}</option>{% endfor %}
-                            </select>
-                            <div class="form-text">Obligatorio para finalizar el registro; al guardar incompleto puedes agregarlo después.</div>
-                        </div>
-                         <div class="col-md-6">
-                            <label for="edit_estado" class="form-label">Estado Actual</label>
-                            <select id="edit_estado" name="estado" class="form-select">
-                                {% for choice in form.estado.field.choices %}<option value="{{ choice.0 }}">{{ choice.1 }}</option>{% endfor %}
-                            </select>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label">Unidades y asistencia</label>
-                            <input type="hidden" id="edit_em_asistencia_unidades" name="asistencia_unidades" value="{}">
-                            <div id="editEmergenciaUnitGroups" data-em-unidad-groups></div>
-                            <button type="button" class="btn btn-sm btn-outline-danger" data-em-add-unidad="editEmergenciaUnitGroups">
-                                <i class="bi bi-plus-lg me-1"></i>Agregar otro carro
-                            </button>
-                            <div class="form-text">Al seleccionar cada carro se abrirá una ventana para marcar su asistencia.</div>
-                        </div>
-                        <div class="col-md-6">
-                            <label for="edit_oficial_a_cargo" class="form-label">Oficial a Cargo</label>
-                            <select id="edit_oficial_a_cargo" name="oficial_a_cargo" class="form-select">
-                                {% for choice in form.oficial_a_cargo.field.choices %}<option value="{{ choice.0 }}">{{ choice.1 }}</option>{% endfor %}
-                            </select>
-                        </div>
-                        <div class="col-12">
-                            <label for="edit_descripcion" class="form-label">Detalles del Incidente</label>
-                            <textarea id="edit_descripcion" name="descripcion" class="form-control" rows="4"></textarea>
-                        </div>
-                    </div>
-                </div>
-                
-                <div class="modal-body border-top pt-3">
-                    <div class="row">
-                        <div class="col-12">
-                            <label class="form-label">Documento Adjunto (Dejar en blanco para mantener actual)</label>
-                            <input type="file" name="documento_adjunto" class="form-control">
-                        </div>
-                    </div>
-                </div>
-                <div class="modal-footer justify-content-between">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
-                    <div>
-                        <button type="submit" name="guardar_incompleto" class="btn btn-warning">Guardar sin completar</button>
-                        <button type="submit" name="guardar_completo" class="btn btn-danger">Finalizar Registro</button>
-                    </div>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-
 <!-- Modal Eliminar Emergencia -->
 <div class="modal fade" id="deleteEmergenciaModal" tabindex="-1" aria-labelledby="deleteEmergenciaModalLabel" aria-hidden="true">
     <div class="modal-dialog">
@@ -1180,36 +1051,6 @@ document.addEventListener('DOMContentLoaded', function () {
     {% if salida_form.errors %}
         if (createSalidaModalElement) bootstrap.Modal.getOrCreateInstance(createSalidaModalElement).show();
     {% endif %}
-
-    // Lógica para el modal de edición
-    var editModal = document.getElementById('editEmergenciaModal');
-    editModal.addEventListener('show.bs.modal', function (event) {
-        var button = event.relatedTarget;
-        var form = document.getElementById('editEmergenciaForm');
-        form.action = `/emergencias/${button.dataset.emergenciaId}/edit/`;
-        form.querySelector('#edit_tipo').value = button.dataset.emergenciaTipo;
-        form.querySelector('#edit_direccion').value = button.dataset.emergenciaDireccion;
-        form.querySelector('#edit_fecha_hora_alarma').value = button.dataset.emergenciaFecha_hora_alarma;
-        form.querySelector('#edit_fecha_termino').value = button.dataset.emergenciaFechaTermino || '';
-        form.querySelector('#edit_hora_despacho').value = button.dataset.emergenciaHoraDespacho || '';
-        form.querySelector('#edit_hora_llegada').value = button.dataset.emergenciaHoraLlegada || '';
-        form.querySelector('#edit_kilometraje_despacho').value = button.dataset.emergenciaKilometrajeDespacho || '';
-        form.querySelector('#edit_kilometraje_llegada').value = button.dataset.emergenciaKilometrajeLlegada || '';
-        form.querySelector('#edit_maquinista').value = button.dataset.emergenciaMaquinista || '';
-        form.querySelector('#edit_descripcion').value = button.dataset.emergenciaDescripcion;
-        form.querySelector('#edit_oficial_a_cargo').value = button.dataset.emergenciaOficial_a_cargo;
-        form.querySelector('#edit_estado').value = button.dataset.emergenciaEstado;
-        const editUnitGroups = document.getElementById('editEmergenciaUnitGroups');
-        editUnitGroups.replaceChildren();
-        let savedAttendance = {};
-        try { savedAttendance = JSON.parse(button.dataset.emergenciaAsistencia || '{}'); } catch (error) { savedAttendance = {}; }
-        const selectedUnits = (button.dataset.emergenciaUnidades || '').split(',').filter(Boolean);
-        if (selectedUnits.length) {
-            selectedUnits.forEach(function (unitId) { agregarUnidad(editUnitGroups, unitId, savedAttendance[unitId] || [], true); });
-        } else {
-            agregarUnidad(editUnitGroups);
-        }
-    });
 
     // Lógica para el modal de eliminación
     var deleteModal = document.getElementById('deleteEmergenciaModal');

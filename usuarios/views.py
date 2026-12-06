@@ -3298,6 +3298,41 @@ def emergencia_edit_view(request, emergencia_id):
         messages.error(request, 'No tienes permiso para editar esta emergencia.')
         return redirect_to_previous_page(request, reverse('emergencias'))
 
+    asistencia_guardada = {
+        str(detalle.unidad_id): list(detalle.asistentes.values_list('pk', flat=True))
+        for detalle in EmergenciaUnidad.objects.filter(emergencia=emergencia).prefetch_related('asistentes')
+    }
+    unidades_guardadas = list(emergencia.unidades_asistencia.values_list('unidad_id', flat=True))
+    descripcion_inicial = emergencia.descripcion or ''
+    oficial_inicial = emergencia.oficial_a_cargo_id
+    linea_obac = re.search(r'^\s*OBAC:\s*(.*?)\s*$', descripcion_inicial, flags=re.IGNORECASE | re.MULTILINE)
+    if linea_obac:
+        nombre_obac = re.sub(r'\s+', ' ', linea_obac.group(1)).strip().casefold()
+        miembros = Usuario.objects.miembros_activos()
+        if not oficial_inicial:
+            coincidencias = []
+            for usuario in miembros:
+                nombres = {
+                    re.sub(r'\s+', ' ', usuario.nombre_operativo).strip().casefold(),
+                    re.sub(r'\s+', ' ', usuario.get_full_name()).strip().casefold(),
+                }
+                if nombre_obac in nombres:
+                    coincidencias.append(usuario)
+            if len(coincidencias) == 1:
+                oficial_inicial = coincidencias[0].pk
+        oficial_actual = Usuario.objects.filter(pk=oficial_inicial).first() if oficial_inicial else None
+        if oficial_actual and nombre_obac in {
+            re.sub(r'\s+', ' ', oficial_actual.nombre_operativo).strip().casefold(),
+            re.sub(r'\s+', ' ', oficial_actual.get_full_name()).strip().casefold(),
+        }:
+            descripcion_inicial = re.sub(r'^\s*OBAC:\s*.*?\s*$', '', descripcion_inicial, count=1, flags=re.IGNORECASE | re.MULTILINE).strip()
+
+    initial = {
+        'unidades': unidades_guardadas,
+        'asistencia_unidades': json.dumps(asistencia_guardada),
+        'descripcion': descripcion_inicial,
+        'oficial_a_cargo': oficial_inicial,
+    }
     if request.method == 'POST':
         form = EmergenciaForm(request.POST, request.FILES, instance=emergencia, user=request.user)
         if form.is_valid():
@@ -3312,9 +3347,27 @@ def emergencia_edit_view(request, emergencia_id):
                 form.save_unit_attendance(emergencia)
                 form.save_operational_record(emergencia, request.user)
             messages.success(request, f'Emergencia "{emergencia.get_tipo_display()}" actualizada exitosamente.')
-        else:
-            messages.error(request, f'Error al actualizar la emergencia. {form.errors.as_text()}')
-    return redirect_to_previous_page(request, reverse('emergencias'))
+            return redirect(f'{reverse("emergencias")}?vista=emergencias')
+    else:
+        form = EmergenciaForm(instance=emergencia, initial=initial, user=request.user)
+
+    unidades_iniciales = request.POST.getlist('unidades') if request.method == 'POST' else unidades_guardadas
+    usuarios_asistencia = [
+        {'id': usuario.pk, 'nombre': usuario.nombre_operativo}
+        for usuario in Usuario.objects.miembros_activos().only('id', 'nombre', 'apellido', 'clave_radial').order_by('apellido', 'nombre')
+    ]
+    asistencia_para_script = request.POST.get('asistencia_unidades') or json.dumps(asistencia_guardada)
+    try:
+        asistencia_para_script = json.loads(asistencia_para_script)
+    except (TypeError, ValueError):
+        asistencia_para_script = asistencia_guardada
+    return render(request, 'usuarios/editar_emergencia.html', {
+        'form': form,
+        'emergencia': emergencia,
+        'unidades_iniciales': unidades_iniciales,
+        'usuarios_asistencia': usuarios_asistencia,
+        'asistencia_inicial': asistencia_para_script,
+    })
 
 @login_required
 def emergencia_delete_view(request, emergencia_id):
