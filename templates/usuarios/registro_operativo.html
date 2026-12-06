@@ -1,14 +1,14 @@
 {% extends 'base_con_condicion.html' %}
 
-{% block title %}Registrar actividad operativa - {{ block.super }}{% endblock %}
+{% block title %}{% if editando_salida %}Editar actividad operativa{% else %}Registrar actividad operativa{% endif %} - {{ block.super }}{% endblock %}
 
 {% block content %}
 <header class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 border-bottom pb-3 mb-4">
     <div>
-        <h1 class="h2 mb-1">Registrar actividad operativa</h1>
-        <p class="text-muted mb-0">Selecciona el tipo de registro para mostrar sus campos y validaciones.</p>
+        <h1 class="h2 mb-1">{% if editando_salida %}Editar actividad operativa{% else %}Registrar actividad operativa{% endif %}</h1>
+        <p class="text-muted mb-0">{% if editando_salida %}Actualiza los datos de la salida registrada.{% else %}Selecciona el tipo de registro para mostrar sus campos y validaciones.{% endif %}</p>
     </div>
-    <a href="{% url 'emergencias' %}" class="btn btn-outline-danger"><i class="bi bi-arrow-left me-1"></i>Volver a Emergencias</a>
+    <a href="{% url 'emergencias' %}{% if editando_salida %}?vista=salidas{% endif %}" class="btn btn-outline-danger"><i class="bi bi-arrow-left me-1"></i>{% if editando_salida %}Volver a Salidas a Terreno{% else %}Volver al panel{% endif %}</a>
 </header>
 
 {% if messages %}{% for message in messages %}<div class="alert alert-{{ message.tags }} alert-dismissible fade show">{{ message }}<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Cerrar"></button></div>{% endfor %}{% endif %}
@@ -89,7 +89,8 @@
                 <div class="col-12 col-md-6" data-operacion-field="estacion_servicio"><label class="form-label">Estación de servicio <span class="text-danger">*</span></label>{{ form.estacion_servicio }}{{ form.estacion_servicio.errors }}</div>
                 <div class="col-12 col-md-6" data-operacion-field="estacion_detalle"><label class="form-label">Nombre de la estación <span class="text-danger">*</span></label>{{ form.estacion_detalle }}{{ form.estacion_detalle.errors }}</div>
                 <div class="col-12 col-md-6" data-operacion-field="combustible_tipo"><label class="form-label">Tipo de combustible <span class="text-danger">*</span></label>{{ form.combustible_tipo }}{{ form.combustible_tipo.errors }}</div>
-                <div class="col-12 col-md-6" data-operacion-field="monto_combustible"><label class="form-label">Monto cargado (CLP) <span class="text-danger">*</span></label>{{ form.monto_combustible }}{{ form.monto_combustible.errors }}<div class="form-text">Se registra como egreso en Caja propia de la compañía de la unidad.</div></div>
+                <div class="col-12 col-md-6" data-operacion-field="caja_destino"><label class="form-label">Caja que paga el combustible <span class="text-danger">*</span></label>{{ form.caja_destino }}{{ form.caja_destino.errors }}<div class="form-text">Selecciona la compañía y el tipo de cuenta. Por ahora se permite que el saldo quede negativo mientras se ingresan los fondos pendientes.</div></div>
+                <div class="col-12 col-md-6" data-operacion-field="monto_combustible"><label class="form-label">Monto cargado (CLP) <span class="text-danger">*</span></label>{{ form.monto_combustible }}{{ form.monto_combustible.errors }}</div>
 
                 <div class="col-12" data-operacion-field="emergencia_activa"><label class="form-label">Emergencia activa / código <span class="text-danger">*</span></label>{{ form.emergencia_activa }}{{ form.emergencia_activa.errors }}</div>
                 <div class="col-12" data-operacion-field="asistentes">
@@ -113,8 +114,8 @@
             </div>
 
             <div class="d-flex flex-column flex-sm-row justify-content-end gap-2 border-top mt-4 pt-3">
-                <a href="{% url 'emergencias' %}" class="btn btn-outline-secondary">Cancelar</a>
-                <button type="submit" class="btn btn-danger"><i class="bi bi-check-lg me-1"></i>Guardar registro</button>
+                <a href="{% url 'emergencias' %}{% if editando_salida %}?vista=salidas{% endif %}" class="btn btn-outline-secondary">Cancelar</a>
+                <button type="submit" class="btn btn-danger"><i class="bi bi-check-lg me-1"></i>{% if editando_salida %}Guardar cambios{% else %}Guardar registro{% endif %}</button>
             </div>
             <dialog id="asistenciaOperativaDialog" class="asistencia-operativa-dialog" aria-labelledby="asistenciaOperativaTitulo">
                 <div class="d-flex justify-content-between align-items-center gap-3 mb-3">
@@ -259,7 +260,7 @@ document.addEventListener('DOMContentLoaded', function () {
         lesionados_externos: ['emergencia_vehicular'], involucrados_json: ['emergencia_vehicular'],
         autorizaciones: ['servicio_especial','practica_maquinista'],
         aspirante_nombre: ['practica_maquinista'], aspirante_clave: ['practica_maquinista'], instructor: ['practica_maquinista'], practica_calculo: ['practica_maquinista'],
-        estacion_servicio: ['combustible_6_14'], estacion_detalle: ['combustible_6_14'], combustible_tipo: ['combustible_6_14'], monto_combustible: ['combustible_6_14'],
+        estacion_servicio: ['combustible_6_14'], estacion_detalle: ['combustible_6_14'], combustible_tipo: ['combustible_6_14'], caja_destino: ['combustible_6_14'], monto_combustible: ['combustible_6_14'],
         emergencia_activa: ['llegada_cuartel'], asistentes: ['emergencia','emergencia_vehicular','servicio_especial','practica_maquinista','llegada_cuartel'],
         checklist_json: ['ronda_maquinistas']
     };
@@ -271,7 +272,7 @@ document.addEventListener('DOMContentLoaded', function () {
         rodaje: ['fecha_inicio','fecha_termino','hora_despacho','hora_llegada','kilometraje_despacho','kilometraje_llegada','direccion','vehiculo','maquinista','informe','novedades_unidad'],
         se_dirige_6_13: ['fecha_inicio','fecha_termino','hora_despacho','hora_llegada','kilometraje_despacho','kilometraje_llegada','direccion','vehiculo','maquinista','informe','novedades_unidad'],
         rodaje_6_13: ['fecha_inicio','fecha_termino','hora_despacho','hora_llegada','kilometraje_despacho','kilometraje_llegada','direccion','vehiculo','maquinista','informe','novedades_unidad'],
-        combustible_6_14: ['fecha_inicio','hora_despacho','kilometraje_despacho','vehiculo','maquinista','estacion_servicio','combustible_tipo','monto_combustible'],
+        combustible_6_14: ['fecha_inicio','hora_despacho','kilometraje_despacho','vehiculo','maquinista','estacion_servicio','combustible_tipo','caja_destino','monto_combustible'],
         ronda_maquinistas: ['vehiculo','maquinista','checklist_json'],
         llegada_cuartel: ['fecha_inicio','direccion','emergencia_activa']
     };

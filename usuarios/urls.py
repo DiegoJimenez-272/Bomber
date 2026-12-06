@@ -1,7 +1,7 @@
 from django.urls import path
 from django.shortcuts import redirect
 from . import views
-from .operaciones import registro_operativo_view
+from .operaciones import editar_salida_operativa_view, registro_operativo_view
 
 urlpatterns = [
     # Página raíz (redirige al login) y página de inicio
@@ -60,6 +60,7 @@ urlpatterns = [
     # Salidas a terreno
     path('salidas/', views.salidas_terreno_view, name='salidas_terreno'),
     path('salidas/<int:salida_id>/edit/', views.salida_terreno_edit_view, name='salida_terreno_edit'),
+    path('salidas/<int:salida_id>/editar-actividad/', editar_salida_operativa_view, name='editar_salida_operativa'),
     path('salidas/<int:salida_id>/delete/', views.salida_terreno_delete_view, name='salida_terreno_delete'),
 
     # Emergencias

@@ -169,22 +169,9 @@
                             <td>
                                 {% if request.user.is_superuser or request.user.rol.editar_salidas_terreno %}
                                 <div class="btn-group" role="group">
-                                    <button type="button" class="btn btn-sm btn-outline-primary"
-                                            data-bs-toggle="modal"
-                                            data-bs-target="#editSalidaModal"
-                                            data-salida-id="{{ salida.id }}"
-                                            data-salida-motivo="{{ salida.motivo }}"
-                                            data-salida-direccion="{{ salida.direccion }}"
-                                            data-salida-fecha_hora_salida="{{ salida.fecha_hora_salida|date:'Y-m-d\TH:i' }}"
-                                            data-salida-fecha_hora_regreso="{{ salida.fecha_hora_regreso|date:'Y-m-d\TH:i' }}"
-                                            data-salida-unidades="{% for unidad in salida.unidades.all %}{{ unidad.id }}{% if not forloop.last %},{% endif %}{% endfor %}"
-                                            data-salida-kilometraje_salida="{{ salida.kilometraje_salida }}"
-                                            data-salida-kilometraje_regreso="{{ salida.kilometraje_regreso }}"
-                                            data-salida-personal_a_cargo="{{ salida.personal_a_cargo.id }}"
-                                            data-salida-asistencia="{{ salida.asistencia_unidades_json }}"
-                                            data-salida-descripcion="{{ salida.descripcion }}">
+                                    <a class="btn btn-sm btn-outline-primary" href="{% url 'editar_salida_operativa' salida.id %}" aria-label="Editar salida">
                                         <i class="bi bi-pencil-fill"></i>
-                                    </button>
+                                    </a>
                                     <button type="button" class="btn btn-sm btn-outline-danger"
                                             data-bs-toggle="modal"
                                             data-bs-target="#deleteSalidaModal"

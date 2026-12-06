@@ -8,13 +8,14 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 
 from .models import (
     CajaChica,
     CatalogoAdministrable,
+    Compania,
     Emergencia,
     EmergenciaUnidad,
     RegistroOperativo,
@@ -171,6 +172,12 @@ class RegistroOperativoForm(forms.ModelForm):
         '6', '7', '1', '2', '41', '42', '43', '101', '102', '201', '202', '301', '302',
     }
     codigo = forms.ChoiceField(label='Código / tipo', choices=(), required=False, widget=forms.Select(attrs={'class': 'form-select'}))
+    caja_destino = forms.ChoiceField(
+        label='Caja a descontar',
+        choices=(),
+        required=False,
+        widget=forms.Select(attrs={'class': 'form-select'}),
+    )
     familia_codigo = forms.ChoiceField(label='Familia de clave', choices=FAMILIAS_CLAVES_EMERGENCIA, required=False, widget=forms.Select(attrs={'class': 'form-select'}))
     detalle_codigo = forms.CharField(label='Especifica el tipo "Otro"', required=False, widget=forms.TextInput(attrs={'class': 'form-control', 'maxlength': 255}))
     instituciones_apoyo = forms.MultipleChoiceField(
@@ -261,6 +268,29 @@ class RegistroOperativoForm(forms.ModelForm):
     def __init__(self, *args, user=None, **kwargs):
         self.user = user
         super().__init__(*args, **kwargs)
+        self.cajas_disponibles = {}
+        rol_nombre = getattr(getattr(user, 'rol', None), 'nombre', '').strip().casefold()
+        if user and (user.is_superuser or rol_nombre in {'admin', 'administrador'}):
+            companias_caja = list(Compania.objects.order_by('nombre'))
+        elif user and user.compania_id:
+            companias_caja = list(Compania.objects.filter(pk=user.compania_id))
+        else:
+            companias_caja = []
+
+        opciones_caja = [('', 'Seleccionar caja...')]
+        if user and user.is_superuser:
+            for tipo_cuenta, nombre_cuenta in CajaChica.TIPO_CUENTA_CHOICES:
+                clave_caja = f'general|{tipo_cuenta}'
+                saldo = self._saldo_caja(None, tipo_cuenta)
+                self.cajas_disponibles[clave_caja] = (None, tipo_cuenta, saldo, 'Caja General')
+                opciones_caja.append((clave_caja, f'Caja General · {nombre_cuenta} · Saldo: ${saldo:,.0f}'))
+        for compania in companias_caja:
+            for tipo_cuenta, nombre_cuenta in CajaChica.TIPO_CUENTA_CHOICES:
+                clave_caja = f'{compania.pk}|{tipo_cuenta}'
+                saldo = self._saldo_caja(compania, tipo_cuenta)
+                self.cajas_disponibles[clave_caja] = (compania, tipo_cuenta, saldo, compania.nombre)
+                opciones_caja.append((clave_caja, f'{compania.nombre} · {nombre_cuenta} · Saldo: ${saldo:,.0f}'))
+        self.fields['caja_destino'].choices = opciones_caja
         rol = getattr(user, 'rol', None)
         puede_emergencias = bool(user and (user.is_superuser or (rol and rol.editar_emergencias)))
         puede_salidas = bool(user and (user.is_superuser or (rol and rol.editar_salidas_terreno)))
@@ -274,7 +304,12 @@ class RegistroOperativoForm(forms.ModelForm):
         self.fields['tipo'].choices = tipos_disponibles
         if tipos_disponibles and not self.is_bound:
             self.fields['tipo'].initial = tipos_disponibles[0][0]
-        tipo = (self.data.get('tipo') if self.is_bound else self.initial.get('tipo')) or 'emergencia'
+        tipo = (
+            (self.data.get('tipo') if self.is_bound else self.initial.get('tipo'))
+            or self.initial.get('tipo')
+            or getattr(self.instance, 'tipo', '')
+            or 'emergencia'
+        )
         qs_catalogo_claves = CatalogoAdministrable.objects.filter(categoria='clave_emergencia')
         catalogo_claves = list(qs_catalogo_claves.filter(activo=True).order_by('orden', 'codigo'))
         if qs_catalogo_claves.exists():
@@ -348,7 +383,7 @@ class RegistroOperativoForm(forms.ModelForm):
         self.fields['emergencia_activa'].queryset = emergencias_activas.order_by('-fecha_hora_alarma')
         self.fields['emergencia_activa'].label_from_instance = lambda e: f'{e.get_tipo_display()} · {e.direccion or "Sin dirección"} · {e.fecha_hora_alarma.strftime("%d/%m/%Y %H:%M") if e.fecha_hora_alarma else "Sin fecha"}'
         self.fields['emergencia_activa'].empty_label = 'Seleccionar emergencia activa'
-        for name in ('fecha_inicio', 'fecha_termino', 'hora_despacho', 'hora_llegada', 'kilometraje_despacho', 'kilometraje_llegada', 'direccion', 'vehiculo', 'maquinista', 'instructor', 'estacion_servicio', 'combustible_tipo', 'monto_combustible'):
+        for name in ('fecha_inicio', 'fecha_termino', 'hora_despacho', 'hora_llegada', 'kilometraje_despacho', 'kilometraje_llegada', 'direccion', 'vehiculo', 'maquinista', 'instructor', 'estacion_servicio', 'combustible_tipo', 'monto_combustible', 'caja_destino'):
             self.fields[name].required = False
         for name in ('obac_voluntario', 'aspirante_voluntario', 'autorizado_por'):
             self.fields[name].required = False
@@ -357,6 +392,14 @@ class RegistroOperativoForm(forms.ModelForm):
         self.fields['aspirante_clave'].required = False
         self.fields['detalle_codigo'].required = False
         self.fields['estacion_detalle'].required = False
+
+    @staticmethod
+    def _saldo_caja(compania, tipo_cuenta):
+        movimientos = CajaChica.objects.filter(compania=compania, tipo_cuenta=tipo_cuenta)
+        saldo = Decimal('0')
+        for tipo, monto in movimientos.values_list('tipo', 'monto'):
+            saldo += monto if tipo == 'Ingreso' else -monto
+        return saldo
 
     def clean_instituciones_apoyo(self):
         return list(self.cleaned_data.get('instituciones_apoyo') or [])
@@ -394,7 +437,9 @@ class RegistroOperativoForm(forms.ModelForm):
             data['aspirante_clave'] = (aspirante.clave_radial or '')[:40]
         if data.get('detalle_codigo'):
             detalle = f"Tipo específico: {data['detalle_codigo'].strip()}"
-            data['informe'] = '\n'.join(filter(None, [data.get('informe', '').strip(), detalle]))
+            informe_actual = data.get('informe', '').strip()
+            if detalle.casefold() not in informe_actual.casefold():
+                data['informe'] = '\n'.join(filter(None, [informe_actual, detalle]))
 
         unidades_limpias = list(data.get('unidades') or [])
         if not unidades_limpias and data.get('vehiculo'):
@@ -540,6 +585,8 @@ class RegistroOperativoForm(forms.ModelForm):
                     self.add_error('combustible_tipo', 'Selecciona el tipo de combustible.')
                 if not data.get('monto_combustible') or data.get('monto_combustible') <= 0:
                     self.add_error('monto_combustible', 'El monto cargado debe ser mayor que cero.')
+                if not data.get('caja_destino'):
+                    self.add_error('caja_destino', 'Selecciona la caja que se usará para pagar el combustible.')
             if tipo == 'practica_maquinista' and not data.get('instructor'):
                 self.add_error('instructor', 'Selecciona el instructor.')
 
@@ -600,16 +647,16 @@ def _guardar_registro(form, user):
 
     with transaction.atomic():
         if tipo == 'combustible_6_14':
-            compania = registro.vehiculo.compania
-            movimientos = CajaChica.objects.select_for_update().filter(compania=compania, tipo_cuenta='caja_propia')
-            saldo = sum((monto if movimiento_tipo == 'Ingreso' else -monto for movimiento_tipo, monto in movimientos.values_list('tipo', 'monto')), Decimal('0'))
-            if saldo < registro.monto_combustible:
-                raise ValidationError(f'La Caja propia de {compania.nombre} no tiene saldo suficiente. Saldo disponible: ${saldo:,.0f}.')
+            caja_clave = form.cleaned_data.get('caja_destino')
+            caja_seleccionada = form.cajas_disponibles.get(caja_clave)
+            if not caja_seleccionada:
+                raise ValidationError('La caja seleccionada no está disponible para tu usuario.')
+            compania, tipo_cuenta, _saldo_mostrado, _nombre_caja = caja_seleccionada
             momento_caja = _momento(registro.fecha_inicio, registro.hora_despacho or datetime.min.time())
             caja = CajaChica.objects.create(
                 fecha=momento_caja,
                 tipo='Egreso',
-                tipo_cuenta='caja_propia',
+                tipo_cuenta=tipo_cuenta,
                 monto=registro.monto_combustible,
                 descripcion=(
                     f'Combustible {registro.get_combustible_tipo_display()} — {registro.vehiculo.nombre} — '
@@ -718,6 +765,234 @@ def _guardar_registro(form, user):
                     detalle=f'{registro.get_tipo_display()} ({registro.fecha_inicio:%d/%m/%Y}): {registro.novedades_unidad}',
                 )
     return registro
+
+
+def _registro_operativo_de_salida(salida, user):
+    registro = salida.registros_operativos.order_by('-creado_en', '-pk').first()
+    if registro:
+        return registro
+
+    motivo = (salida.motivo or '').casefold()
+    if '10-27' in motivo or 'servicio especial' in motivo:
+        tipo, codigo = 'servicio_especial', 'otro'
+    elif '6-18' in motivo or 'práctica' in motivo or 'practica' in motivo:
+        tipo, codigo = 'practica_maquinista', '6-18'
+    elif '6-14' in motivo or 'combustible' in motivo:
+        tipo, codigo = 'combustible_6_14', '6-14'
+    elif '6-13' in motivo:
+        tipo, codigo = 'se_dirige_6_13', '6-13'
+    else:
+        tipo, codigo = 'rodaje', ''
+
+    inicio = timezone.localtime(salida.fecha_hora_salida) if timezone.is_aware(salida.fecha_hora_salida) else salida.fecha_hora_salida
+    regreso = timezone.localtime(salida.fecha_hora_regreso) if salida.fecha_hora_regreso and timezone.is_aware(salida.fecha_hora_regreso) else salida.fecha_hora_regreso
+    unidades = list(salida.unidades.all().order_by('nombre'))
+    return RegistroOperativo(
+        tipo=tipo,
+        codigo=codigo,
+        fecha_inicio=inicio.date(),
+        fecha_termino=regreso.date() if regreso else None,
+        hora_despacho=inicio.time().replace(tzinfo=None),
+        hora_llegada=regreso.time().replace(tzinfo=None) if regreso else None,
+        kilometraje_despacho=salida.kilometraje_salida,
+        kilometraje_llegada=salida.kilometraje_regreso,
+        direccion=salida.direccion or '',
+        vehiculo=unidades[0] if unidades else None,
+        maquinista=salida.personal_a_cargo,
+        instructor=salida.personal_a_cargo if tipo == 'practica_maquinista' else None,
+        informe=salida.descripcion or '',
+        novedades_unidad='Sin novedad',
+        salida_terreno=salida,
+        creado_por=user or salida.creado_por,
+    )
+
+
+def _guardar_edicion_salida_operativa(form, salida, user):
+    registro = form.save(commit=False)
+    registro.creado_por = registro.creado_por or user
+    registro.salida_terreno = salida
+    unidades = list(form.cleaned_data.get('unidades') or [])
+    asistencia = form.cleaned_data.get('asistencia_unidades_limpia', {})
+
+    with transaction.atomic():
+        if registro.tipo == 'combustible_6_14':
+            caja_clave = form.cleaned_data.get('caja_destino')
+            caja_seleccionada = form.cajas_disponibles.get(caja_clave)
+            if not caja_seleccionada:
+                raise ValidationError('La caja seleccionada no está disponible para tu usuario.')
+            compania, tipo_cuenta, _saldo, _nombre = caja_seleccionada
+            movimiento = registro.movimiento_caja
+            if movimiento is None:
+                movimiento = CajaChica()
+            movimiento.fecha = _momento(registro.fecha_inicio, registro.hora_despacho or datetime.min.time())
+            movimiento.tipo = 'Egreso'
+            movimiento.tipo_cuenta = tipo_cuenta
+            movimiento.monto = registro.monto_combustible
+            movimiento.descripcion = (
+                f'Combustible {registro.get_combustible_tipo_display()} — '
+                f'{registro.vehiculo.nombre} — '
+                f'{registro.estacion_detalle if registro.estacion_servicio == "otra" else registro.get_estacion_servicio_display()} — '
+                f'Maquinista: {registro.maquinista.get_full_name()}'
+            )[:255]
+            movimiento.responsable = registro.maquinista
+            movimiento.compania = compania
+            movimiento.save()
+            registro.movimiento_caja = movimiento
+
+        registro.save()
+        form.save_m2m()
+        for unidad in unidades:
+            detalle, _ = RegistroOperativoUnidad.objects.get_or_create(registro=registro, unidad=unidad)
+            detalle.asistentes.set(asistencia.get(str(unidad.pk), []))
+        RegistroOperativoUnidad.objects.filter(registro=registro).exclude(unidad_id__in=[u.pk for u in unidades]).delete()
+        registro.unidades.set(unidades)
+        registro.asistentes.set({pk for ids in asistencia.values() for pk in ids})
+
+        inicio = _momento(registro.fecha_inicio, registro.hora_despacho or datetime.min.time())
+        regreso = None if registro.tipo == 'combustible_6_14' else _momento(
+            registro.fecha_termino or registro.fecha_inicio,
+            registro.hora_llegada or datetime.min.time(),
+        )
+        tipo_display = registro.get_tipo_display()
+        if registro.tipo == 'servicio_especial':
+            codigo_display = '10-27'
+        else:
+            codigo_display = registro.codigo or tipo_display
+        salida.motivo = f'{tipo_display} — {codigo_display}'[:255]
+        salida.direccion = (
+            registro.estacion_detalle if registro.tipo == 'combustible_6_14' and registro.estacion_servicio == 'otra'
+            else registro.get_estacion_servicio_display() if registro.tipo == 'combustible_6_14'
+            else registro.direccion
+        ) or ''
+        salida.fecha_hora_salida = inicio
+        salida.fecha_hora_regreso = regreso
+        salida.unidades_involucradas = ', '.join(unidad.nombre for unidad in unidades)[:200]
+        salida.kilometraje_salida = registro.kilometraje_despacho or 0
+        salida.kilometraje_regreso = registro.kilometraje_llegada
+        salida.personal_a_cargo = registro.maquinista or registro.instructor
+        autorizaciones = ', '.join(persona.nombre_operativo for persona in registro.autorizado_por.all())
+        salida.descripcion = '\n'.join(filter(None, [
+            registro.informe,
+            f'OBAC: {registro.obac}' if registro.obac else '',
+            f'Autorizado por: {autorizaciones}' if autorizaciones else '',
+            registro.novedades_unidad if registro.novedades_unidad.casefold() not in {'sin novedad', 'sin novedades', 'ninguna'} else '',
+        ]))
+        salida.save()
+        salida.unidades.set(unidades)
+        unidad_ids = [unidad.pk for unidad in unidades]
+        SalidaTerrenoUnidad.objects.filter(salida=salida).exclude(unidad_id__in=unidad_ids).delete()
+        for unidad in unidades:
+            detalle_salida, _ = SalidaTerrenoUnidad.objects.get_or_create(salida=salida, unidad=unidad)
+            detalle_salida.asistentes.set(asistencia.get(str(unidad.pk), []))
+
+        km_actual = registro.kilometraje_despacho if registro.tipo == 'combustible_6_14' else registro.kilometraje_llegada
+        unidad_principal = registro.vehiculo
+        if unidad_principal and km_actual is not None and (
+            unidad_principal.odometro_actual is None or km_actual >= unidad_principal.odometro_actual
+        ):
+            unidad_principal.odometro_actual = km_actual
+            unidad_principal.save(update_fields=['odometro_actual'])
+    return registro
+
+
+@login_required
+def editar_salida_operativa_view(request, salida_id):
+    salida = get_object_or_404(SalidaTerreno, pk=salida_id)
+    if not request.user.is_superuser and not (request.user.rol and request.user.rol.editar_salidas_terreno):
+        messages.error(request, 'No tienes permiso para editar esta salida.')
+        return redirect('emergencias')
+
+    registro = _registro_operativo_de_salida(salida, request.user)
+    if registro.pk:
+        unidades_registro = list(registro.unidades.values_list('pk', flat=True))
+        asistencia_por_unidad = {
+            str(detalle.unidad_id): list(detalle.asistentes.values_list('pk', flat=True))
+            for detalle in RegistroOperativoUnidad.objects.filter(registro=registro).prefetch_related('asistentes')
+        }
+        asistentes_registro = list(registro.asistentes.values_list('pk', flat=True))
+    else:
+        unidades_registro = list(salida.unidades.values_list('pk', flat=True))
+        asistencia_por_unidad = {
+            str(detalle.unidad_id): list(detalle.asistentes.values_list('pk', flat=True))
+            for detalle in SalidaTerrenoUnidad.objects.filter(salida=salida).prefetch_related('asistentes')
+        }
+        asistentes_registro = sorted({pk for ids in asistencia_por_unidad.values() for pk in ids})
+    initial = {
+        'unidades': unidades_registro,
+        'asistencia_unidades': json.dumps(asistencia_por_unidad),
+        'novedades_unidad': registro.novedades_unidad or 'Sin novedad',
+        'asistentes': asistentes_registro,
+    }
+    if registro.movimiento_caja:
+        caja = registro.movimiento_caja
+        initial['caja_destino'] = f'{caja.compania_id or "general"}|{caja.tipo_cuenta}'
+    if registro.tipo == 'servicio_especial' and registro.codigo == 'otro':
+        detalle_guardado = next((
+            linea.split(':', 1)[1].strip()
+            for linea in registro.informe.splitlines()
+            if linea.casefold().startswith('tipo específico:')
+        ), '')
+        initial['detalle_codigo'] = detalle_guardado or 'Otro servicio especial'
+
+    form = RegistroOperativoForm(
+        request.POST or None,
+        instance=registro,
+        initial=initial if request.method != 'POST' else None,
+        user=request.user,
+    )
+    form.fields['tipo'].disabled = True
+    if all(value != registro.tipo for value, _label in form.fields['tipo'].choices):
+        form.fields['tipo'].choices = list(form.fields['tipo'].choices) + [(registro.tipo, registro.get_tipo_display())]
+
+    if request.method == 'POST':
+        if not _puede_registrar(request.user, registro.tipo):
+            messages.error(request, 'No tienes permiso para editar esta actividad.')
+            return redirect('emergencias')
+        if form.is_valid():
+            try:
+                _guardar_edicion_salida_operativa(form, salida, request.user)
+            except ValidationError as error:
+                form.add_error(None, error.message)
+            else:
+                messages.success(request, 'Salida a terreno actualizada correctamente.')
+                return redirect(f'{reverse("emergencias")}?vista=salidas')
+
+    unidades_iniciales = (
+        request.POST.getlist('unidades') if request.method == 'POST'
+        else unidades_registro
+    )
+    if request.method == 'POST' and not unidades_iniciales and request.POST.get('vehiculo'):
+        unidades_iniciales = [request.POST.get('vehiculo')]
+    usuarios_asistencia = [
+        {'id': voluntario.pk, 'nombre': voluntario.nombre_operativo}
+        for voluntario in form.fields['asistentes'].queryset
+    ]
+    qs_claves_catalogo = CatalogoAdministrable.objects.filter(categoria='clave_emergencia')
+    claves_catalogo = list(qs_claves_catalogo.filter(activo=True).order_by('orden', 'codigo'))
+    claves_por_familia_contexto = dict(CLAVES_POR_FAMILIA)
+    familias_contexto = list(FAMILIAS_CLAVES_EMERGENCIA)
+    if qs_claves_catalogo.exists():
+        agrupadas = {}
+        for clave in claves_catalogo:
+            agrupadas.setdefault(clave.familia_codigo, []).append((clave.codigo, f'{clave.codigo} — {clave.nombre}'))
+        claves_por_familia_contexto = agrupadas
+        familias_contexto = list(dict.fromkeys(
+            (clave.familia_codigo, clave.familia_nombre or f'Familia {clave.familia_codigo}')
+            for clave in claves_catalogo if clave.familia_codigo
+        ))
+    return render(request, 'usuarios/registro_operativo.html', {
+        'form': form,
+        'registros': [],
+        'rondas_checklist': RONDAS_CHECKLIST,
+        'codigos_por_tipo': RegistroOperativoForm.CODIGOS,
+        'claves_por_familia': claves_por_familia_contexto,
+        'familias_claves': familias_contexto,
+        'puede_registrar_emergencias': False,
+        'puede_registrar_salidas': True,
+        'unidades_iniciales': unidades_iniciales,
+        'usuarios_asistencia': usuarios_asistencia,
+        'editando_salida': True,
+    })
 
 
 @login_required
