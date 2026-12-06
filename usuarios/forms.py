@@ -5,7 +5,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Sum, Case, When, DecimalField, F, Q
 from django.utils import timezone
-from .models import CatalogoAdministrable, Usuario, Compania, Rol, EspecialidadVoluntario, Proyecto, Documento, Carpeta, SalidaTerreno, SalidaTerrenoUnidad, Emergencia, EmergenciaUnidad, Capacitacion, CursoMalla, FacilitadorCapacitacion, Mantenimiento, Inventario, CajaChica, Aviso, PasswordResetCode, Vehiculo, RondaVehiculo, LicenciaMedica
+from .models import CatalogoAdministrable, Usuario, Compania, Rol, EspecialidadVoluntario, Proyecto, Documento, Carpeta, SalidaTerreno, SalidaTerrenoUnidad, Emergencia, EmergenciaUnidad, RegistroOperativo, RegistroOperativoUnidad, Capacitacion, CursoMalla, FacilitadorCapacitacion, Mantenimiento, Inventario, CajaChica, Aviso, PasswordResetCode, Vehiculo, RondaVehiculo, LicenciaMedica
 from .validators import validar_rut_chileno, formatear_rut, validar_extension_imagen, validar_extension_archivo
 from .inventory_permissions import puede_gestionar_inventario_global
 
@@ -768,6 +768,49 @@ class SalidaTerrenoForm(forms.ModelForm):
             detalle, _ = SalidaTerrenoUnidad.objects.get_or_create(salida=salida, unidad=unidad)
             detalle.asistentes.set(asistencia.get(str(unidad.pk), []))
 
+    def save_operational_record(self, salida, user=None):
+        registro = RegistroOperativo.objects.filter(salida_terreno=salida).order_by('-creado_en', '-pk').first()
+        motivo = (salida.motivo or '').casefold()
+        if registro:
+            tipo, codigo = registro.tipo, registro.codigo
+        elif '10-27' in motivo or 'servicio especial' in motivo:
+            tipo, codigo = 'servicio_especial', 'otro'
+        elif '6-14' in motivo or 'combustible' in motivo:
+            tipo, codigo = 'combustible_6_14', '6-14'
+        elif '6-13' in motivo:
+            tipo, codigo = 'se_dirige_6_13', '6-13'
+        else:
+            tipo, codigo = 'rodaje', ''
+        unidades = list(salida.unidades.all().order_by('nombre'))
+        inicio = timezone.localtime(salida.fecha_hora_salida) if timezone.is_aware(salida.fecha_hora_salida) else salida.fecha_hora_salida
+        regreso = timezone.localtime(salida.fecha_hora_regreso) if salida.fecha_hora_regreso and timezone.is_aware(salida.fecha_hora_regreso) else salida.fecha_hora_regreso
+        if not registro:
+            registro = RegistroOperativo(salida_terreno=salida, creado_por=user or salida.creado_por)
+        registro.tipo = tipo
+        registro.codigo = codigo
+        registro.fecha_inicio = inicio.date()
+        registro.fecha_termino = regreso.date() if regreso else None
+        registro.hora_despacho = inicio.time().replace(tzinfo=None)
+        registro.hora_llegada = regreso.time().replace(tzinfo=None) if regreso else None
+        registro.kilometraje_despacho = salida.kilometraje_salida
+        registro.kilometraje_llegada = salida.kilometraje_regreso
+        registro.direccion = salida.direccion or ''
+        registro.vehiculo = unidades[0] if unidades else None
+        registro.maquinista = salida.personal_a_cargo
+        registro.informe = salida.descripcion or ''
+        registro.save()
+        unidad_ids = {unidad.pk for unidad in unidades}
+        RegistroOperativoUnidad.objects.filter(registro=registro).exclude(unidad_id__in=unidad_ids).delete()
+        asistencia_total = set()
+        for unidad in unidades:
+            detalle = RegistroOperativoUnidad.objects.get_or_create(registro=registro, unidad=unidad)[0]
+            asistentes = list(SalidaTerrenoUnidad.objects.filter(salida=salida, unidad=unidad).values_list('asistentes__id', flat=True).exclude(asistentes__id__isnull=True))
+            detalle.asistentes.set(asistentes)
+            asistencia_total.update(asistentes)
+        registro.unidades.set(unidades)
+        registro.asistentes.set(asistencia_total)
+        return registro
+
     def save(self, commit=True):
         salida = super().save(commit=False)
         unidades = list(self.cleaned_data.get('unidades', []))
@@ -789,6 +832,12 @@ class EmergenciaForm(forms.ModelForm):
         label='Unidades despachadas',
     )
     asistencia_unidades = forms.CharField(required=False, widget=forms.HiddenInput())
+    fecha_termino = forms.DateField(required=False, widget=forms.DateInput(attrs={'class': 'form-control', 'type': 'date'}))
+    hora_despacho = forms.TimeField(required=False, widget=forms.TimeInput(attrs={'class': 'form-control', 'type': 'time'}))
+    hora_llegada = forms.TimeField(required=False, widget=forms.TimeInput(attrs={'class': 'form-control', 'type': 'time'}))
+    kilometraje_despacho = forms.IntegerField(required=False, min_value=0, widget=forms.NumberInput(attrs={'class': 'form-control', 'min': 0, 'step': 1}))
+    kilometraje_llegada = forms.IntegerField(required=False, min_value=0, widget=forms.NumberInput(attrs={'class': 'form-control', 'min': 0, 'step': 1}))
+    maquinista = forms.ModelChoiceField(queryset=Usuario.objects.none(), required=False, widget=forms.Select(attrs={'class': 'form-select'}))
 
     class Meta:
         model = Emergencia
@@ -825,6 +874,25 @@ class EmergenciaForm(forms.ModelForm):
         self.fields['oficial_a_cargo'].queryset = Usuario.objects.miembros_activos().order_by('apellido', 'nombre')
         self.fields['oficial_a_cargo'].empty_label = "Seleccionar oficial a cargo"
         self.fields['oficial_a_cargo'].label_from_instance = lambda usuario: usuario.nombre_operativo
+        maquinistas = Usuario.objects.miembros_activos().filter(especialidades__slug='maquinista', especialidades__activa=True).order_by('clave_radial', 'apellido', 'nombre').distinct()
+        self.fields['maquinista'].queryset = maquinistas
+        self.fields['maquinista'].empty_label = 'Seleccionar maquinista'
+        self.fields['maquinista'].label_from_instance = lambda usuario: usuario.nombre_operativo
+        registro_operativo = RegistroOperativo.objects.filter(emergencia_id=self.instance.pk).select_related('maquinista').order_by('-creado_en', '-pk').first() if self.instance.pk else None
+        alarma = self.instance.fecha_hora_alarma if self.instance.pk else None
+        if registro_operativo:
+            self.initial.setdefault('fecha_termino', registro_operativo.fecha_termino)
+            self.initial.setdefault('hora_despacho', registro_operativo.hora_despacho)
+            self.initial.setdefault('hora_llegada', registro_operativo.hora_llegada)
+            self.initial.setdefault('kilometraje_despacho', registro_operativo.kilometraje_despacho)
+            self.initial.setdefault('kilometraje_llegada', registro_operativo.kilometraje_llegada)
+            self.initial.setdefault('maquinista', registro_operativo.maquinista_id)
+            if registro_operativo.maquinista_id and not maquinistas.filter(pk=registro_operativo.maquinista_id).exists():
+                self.fields['maquinista'].queryset = maquinistas | Usuario.objects.filter(pk=registro_operativo.maquinista_id)
+        elif alarma:
+            local_alarma = timezone.localtime(alarma) if timezone.is_aware(alarma) else alarma
+            self.initial.setdefault('hora_despacho', local_alarma.time().replace(tzinfo=None))
+            self.initial.setdefault('fecha_termino', local_alarma.date())
         self.fields['direccion'].required = False
         self.fields['fecha_hora_alarma'].required = False
         self.fields['descripcion'].required = False
@@ -875,6 +943,29 @@ class EmergenciaForm(forms.ModelForm):
         )
         if usuarios_ids - usuarios_activos:
             self.add_error('asistencia_unidades', 'La lista incluye usuarios inactivos o inexistentes.')
+        se_guarda_completo = 'guardar_completo' in self.data or (
+            'guardar_incompleto' not in self.data
+            and (not self.instance.pk or self.instance.registro_completado)
+        )
+        if se_guarda_completo:
+            for campo, etiqueta in (
+                ('fecha_hora_alarma', 'fecha y hora de alarma'),
+                ('hora_despacho', 'hora de despacho'),
+                ('hora_llegada', 'hora de llegada'),
+                ('maquinista', 'maquinista'),
+            ):
+                if not cleaned_data.get(campo):
+                    self.add_error(campo, f'Para finalizar, registra {etiqueta}.')
+            if cleaned_data.get('fecha_hora_alarma') and cleaned_data.get('hora_despacho') and cleaned_data.get('hora_llegada'):
+                desde = (cleaned_data['fecha_hora_alarma'].date(), cleaned_data['hora_despacho'])
+                fecha_termino = cleaned_data.get('fecha_termino') or desde[0]
+                hasta = (fecha_termino, cleaned_data['hora_llegada'])
+                if hasta <= desde:
+                    self.add_error('hora_llegada', 'La llegada debe ser posterior al despacho; indica la fecha de llegada si cruzó medianoche.')
+            kilometraje_despacho = cleaned_data.get('kilometraje_despacho')
+            kilometraje_llegada = cleaned_data.get('kilometraje_llegada')
+            if kilometraje_despacho is not None and kilometraje_llegada is not None and kilometraje_llegada < kilometraje_despacho:
+                self.add_error('kilometraje_llegada', 'El kilometraje de llegada no puede ser menor que el de despacho.')
         return cleaned_data
 
     def save_unit_attendance(self, emergencia):
@@ -898,6 +989,42 @@ class EmergenciaForm(forms.ModelForm):
             self.save_m2m()
             self.save_unit_attendance(emergencia)
         return emergencia
+
+    def save_operational_record(self, emergencia, user=None):
+        registro = RegistroOperativo.objects.filter(emergencia=emergencia).order_by('-creado_en', '-pk').first()
+        fecha_alarma = emergencia.fecha_hora_alarma
+        local_alarma = timezone.localtime(fecha_alarma) if fecha_alarma and timezone.is_aware(fecha_alarma) else fecha_alarma
+        unidades = list(self.cleaned_data.get('unidades') or [])
+        tipo = 'emergencia_vehicular' if emergencia.tipo.startswith('10-4') else 'emergencia'
+        if not registro:
+            registro = RegistroOperativo(emergencia=emergencia, creado_por=user or emergencia.creado_por)
+        registro.tipo = tipo
+        registro.codigo = emergencia.tipo
+        registro.fecha_inicio = local_alarma.date() if local_alarma else timezone.localdate()
+        registro.fecha_termino = self.cleaned_data.get('fecha_termino') or registro.fecha_inicio
+        registro.hora_despacho = self.cleaned_data.get('hora_despacho') or (local_alarma.time().replace(tzinfo=None) if local_alarma else None)
+        registro.hora_llegada = self.cleaned_data.get('hora_llegada')
+        registro.kilometraje_despacho = self.cleaned_data.get('kilometraje_despacho')
+        registro.kilometraje_llegada = self.cleaned_data.get('kilometraje_llegada')
+        registro.direccion = emergencia.direccion or ''
+        registro.vehiculo = unidades[0] if unidades else None
+        registro.maquinista = self.cleaned_data.get('maquinista')
+        registro.obac = emergencia.oficial_a_cargo.get_full_name() if emergencia.oficial_a_cargo_id else ''
+        registro.obac_voluntario = emergencia.oficial_a_cargo
+        registro.informe = emergencia.descripcion or ''
+        registro.save()
+        asistencia = self.cleaned_data.get('asistencia_unidades') or {}
+        unidad_ids = {unidad.pk for unidad in unidades}
+        RegistroOperativoUnidad.objects.filter(registro=registro).exclude(unidad_id__in=unidad_ids).delete()
+        asistencia_total = set()
+        for unidad in unidades:
+            detalle = RegistroOperativoUnidad.objects.get_or_create(registro=registro, unidad=unidad)[0]
+            ids = asistencia.get(str(unidad.pk), [])
+            detalle.asistentes.set(ids)
+            asistencia_total.update(ids)
+        registro.unidades.set(unidades)
+        registro.asistentes.set(asistencia_total)
+        return registro
 
 class ReunionForm(forms.ModelForm):
     class Meta:

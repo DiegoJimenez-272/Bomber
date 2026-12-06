@@ -31,7 +31,7 @@ from reportlab.lib.pagesizes import letter
 import openpyxl
 from reportlab.lib.units import inch
 from .forms import RegistroForm, LoginForm, ProyectoForm, ArchivoProyectoForm, DocumentoForm, CarpetaForm, SalidaTerrenoForm, EmergenciaForm, PerfilForm, PasswordChangeForm, CapacitacionForm, ReunionForm, MantenimientoForm, ArchivoMantenimientoForm, InventarioForm, DevolucionInventarioForm, CajaChicaForm, AdminUserCreationForm, AdminUserChangeForm, RolForm, CompaniaForm, InventarioEditForm, InventarioGroupEditForm, AvisoForm, ReporteErrorForm, PasswordResetRequestForm, PasswordResetVerifyForm, PasswordResetNewPasswordForm, VehiculoForm, VehiculoHojaVidaForm, VehiculoDocumentacionForm, RondaVehiculoForm, LicenciaMedicaForm, LicenciaVoluntarioForm, EstadoVoluntarioForm, CargoVoluntarioForm
-from .models import CatalogoAdministrable, CatalogoAuditoria, EspecialidadVoluntario, FacilitadorCapacitacion, EstadoVoluntario, CargoVoluntario, Rol, Compania, Proyecto, ArchivoProyecto, Documento, Carpeta, SalidaTerreno, SalidaTerrenoUnidad, Emergencia, EmergenciaUnidad, Usuario, Capacitacion, CursoMalla, Mantenimiento, ArchivoMantenimiento, Inventario, DevolucionInventario, DevolucionInventarioFoto, CajaChica, CuotaVoluntario, Notificacion, Aviso, AvisoDestinatario, ReporteError, PasswordResetCode, RegistroPendiente, Vehiculo, RondaVehiculo, LicenciaMedica
+from .models import CatalogoAdministrable, CatalogoAuditoria, EspecialidadVoluntario, FacilitadorCapacitacion, EstadoVoluntario, CargoVoluntario, Rol, Compania, Proyecto, ArchivoProyecto, Documento, Carpeta, SalidaTerreno, SalidaTerrenoUnidad, Emergencia, EmergenciaUnidad, RegistroOperativo, Usuario, Capacitacion, CursoMalla, Mantenimiento, ArchivoMantenimiento, Inventario, DevolucionInventario, DevolucionInventarioFoto, CajaChica, CuotaVoluntario, Notificacion, Aviso, AvisoDestinatario, ReporteError, PasswordResetCode, RegistroPendiente, Vehiculo, RondaVehiculo, LicenciaMedica
 from .decorators import admin_required, permiso_requerido, pertenencia_compania
 from .inventory_permissions import (
     puede_acceder_inventario_compania,
@@ -1215,8 +1215,13 @@ def exportar_estadisticas_operativas_excel(request):
             celda.fill = openpyxl.styles.PatternFill('solid', fgColor='DC3545')
         return hoja
 
+    totales_emergencias_mes = {
+        fila['fecha_hora_alarma__month']: fila['total']
+        for fila in emergencias.exclude(fecha_hora_alarma__isnull=True)
+        .values('fecha_hora_alarma__month').annotate(total=Count('pk'))
+    }
     crear_hoja('Emergencias por mes', ['Mes', 'Emergencias'], [
-        (['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'][mes - 1], Emergencia.objects.filter(pk__in=emergencias.values('pk'), fecha_hora_alarma__month=mes).count()) for mes in range(1, 13)
+        (['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'][mes - 1], totales_emergencias_mes.get(mes, 0)) for mes in range(1, 13)
     ])
     nombres_tipos_emergencia = dict(Emergencia.TIPO_EMERGENCIA_CHOICES)
     nombres_tipos_emergencia.update(CatalogoAdministrable.objects.filter(categoria='tipo_emergencia').values_list('codigo', 'nombre'))
@@ -2924,11 +2929,13 @@ def salidas_terreno_view(request):
             
         form = SalidaTerrenoForm(request.POST, user=request.user)
         if form.is_valid():
-            salida = form.save(commit=False)
-            salida.creado_por = request.user
-            salida.save()
-            form.save_m2m()
-            form.save_unit_attendance(salida)
+            with transaction.atomic():
+                salida = form.save(commit=False)
+                salida.creado_por = request.user
+                salida.save()
+                form.save_m2m()
+                form.save_unit_attendance(salida)
+                form.save_operational_record(salida, request.user)
             messages.success(request, f'Salida a terreno por "{salida.motivo}" registrada.')
             return redirect_to_previous_page(request, reverse('salidas_terreno'))
         else:
@@ -3049,7 +3056,9 @@ def salida_terreno_edit_view(request, salida_id):
     if request.method == 'POST':
         form = SalidaTerrenoForm(request.POST, instance=salida, user=request.user)
         if form.is_valid():
-            form.save()
+            with transaction.atomic():
+                form.save()
+                form.save_operational_record(salida, request.user)
             messages.success(request, f'Salida por "{salida.motivo}" actualizada exitosamente.')
             return redirect_to_previous_page(request, reverse('salidas_terreno'))
         else:
@@ -3088,11 +3097,13 @@ def emergencias_view(request):
             salida_form = SalidaTerrenoForm(request.POST, user=request.user)
             form = EmergenciaForm(user=request.user)
             if salida_form.is_valid():
-                salida = salida_form.save(commit=False)
-                salida.creado_por = request.user
-                salida.save()
-                salida_form.save_m2m()
-                salida_form.save_unit_attendance(salida)
+                with transaction.atomic():
+                    salida = salida_form.save(commit=False)
+                    salida.creado_por = request.user
+                    salida.save()
+                    salida_form.save_m2m()
+                    salida_form.save_unit_attendance(salida)
+                    salida_form.save_operational_record(salida, request.user)
                 messages.success(request, f'Salida a terreno por "{salida.motivo}" registrada.')
                 return redirect_to_previous_page(request, reverse('emergencias'))
             messages.error(request, 'Error al registrar la salida. Revisa los datos ingresados.')
@@ -3103,12 +3114,14 @@ def emergencias_view(request):
             form = EmergenciaForm(request.POST, request.FILES, user=request.user)
             salida_form = SalidaTerrenoForm(user=request.user)
             if form.is_valid():
-                emergencia = form.save(commit=False)
-                emergencia.creado_por = request.user
-                emergencia.registro_completado = 'guardar_incompleto' not in request.POST
-                emergencia.save()
-                form.save_m2m()
-                form.save_unit_attendance(emergencia)
+                with transaction.atomic():
+                    emergencia = form.save(commit=False)
+                    emergencia.creado_por = request.user
+                    emergencia.registro_completado = 'guardar_incompleto' not in request.POST
+                    emergencia.save()
+                    form.save_m2m()
+                    form.save_unit_attendance(emergencia)
+                    form.save_operational_record(emergencia, request.user)
                 messages.success(request, f'Emergencia "{emergencia.get_tipo_display()}" registrada exitosamente.')
                 return redirect_to_previous_page(request, reverse('emergencias'))
             messages.error(request, 'Error al registrar la emergencia. Por favor, revisa el formulario.')
@@ -3209,7 +3222,12 @@ def emergencias_view(request):
     for unidad in unidades_disponibles:
         unidades_por_nombre.setdefault(unidad.nombre.strip().casefold(), []).append(unidad.pk)
 
+    registros_por_emergencia = {}
+    for registro in RegistroOperativo.objects.filter(emergencia__in=emergencias).select_related('maquinista').order_by('-creado_en', '-pk'):
+        registros_por_emergencia.setdefault(registro.emergencia_id, registro)
+
     for emergencia in emergencias:
+        emergencia.registro_operativo = registros_por_emergencia.get(emergencia.pk)
         # Asistentes guardados antes de la asistencia por unidad quedan como
         # asistencia histórica sin carro asignado.
         emergencia.asistencia_anterior = _ordenar_voluntarios(usuario for usuario in emergencia.asistentes.all() if usuario.compania_id)
@@ -3283,17 +3301,19 @@ def emergencia_edit_view(request, emergencia_id):
     if request.method == 'POST':
         form = EmergenciaForm(request.POST, request.FILES, instance=emergencia, user=request.user)
         if form.is_valid():
-            emergencia = form.save(commit=False)
-            if 'guardar_completo' in request.POST:
-                emergencia.registro_completado = True
-            elif 'guardar_incompleto' in request.POST:
-                emergencia.registro_completado = False
-            emergencia.save()
-            form.save_m2m()
-            form.save_unit_attendance(emergencia)
+            with transaction.atomic():
+                emergencia = form.save(commit=False)
+                if 'guardar_completo' in request.POST:
+                    emergencia.registro_completado = True
+                elif 'guardar_incompleto' in request.POST:
+                    emergencia.registro_completado = False
+                emergencia.save()
+                form.save_m2m()
+                form.save_unit_attendance(emergencia)
+                form.save_operational_record(emergencia, request.user)
             messages.success(request, f'Emergencia "{emergencia.get_tipo_display()}" actualizada exitosamente.')
         else:
-            messages.error(request, 'Error al actualizar la emergencia. Revisa el formulario.')
+            messages.error(request, f'Error al actualizar la emergencia. {form.errors.as_text()}')
     return redirect_to_previous_page(request, reverse('emergencias'))
 
 @login_required

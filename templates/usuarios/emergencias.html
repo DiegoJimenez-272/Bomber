@@ -184,6 +184,12 @@
                                             data-emergencia-tipo="{{ emergencia.tipo }}"
                                             data-emergencia-direccion="{{ emergencia.direccion }}"
                                             data-emergencia-fecha_hora_alarma="{{ emergencia.fecha_hora_alarma|date:'Y-m-d\TH:i' }}"
+                                            data-emergencia-fecha-termino="{{ emergencia.registro_operativo.fecha_termino|default:emergencia.fecha_hora_alarma|date:'Y-m-d' }}"
+                                            data-emergencia-hora-despacho="{{ emergencia.registro_operativo.hora_despacho|default:emergencia.fecha_hora_alarma|time:'H:i' }}"
+                                            data-emergencia-hora-llegada="{{ emergencia.registro_operativo.hora_llegada|time:'H:i' }}"
+                                            data-emergencia-kilometraje-despacho="{{ emergencia.registro_operativo.kilometraje_despacho|default_if_none:'' }}"
+                                            data-emergencia-kilometraje-llegada="{{ emergencia.registro_operativo.kilometraje_llegada|default_if_none:'' }}"
+                                            data-emergencia-maquinista="{{ emergencia.registro_operativo.maquinista_id|default_if_none:'' }}"
                                             data-emergencia-descripcion="{{ emergencia.descripcion }}"
                                             data-emergencia-oficial_a_cargo="{{ emergencia.oficial_a_cargo.id }}"
                                             data-emergencia-estado="{{ emergencia.estado }}"
@@ -251,6 +257,12 @@
                             <button type="button" class="btn btn-sm btn-outline-danger flex-fill" data-bs-toggle="modal" data-bs-target="#editEmergenciaModal"
                                     data-emergencia-id="{{ emergencia.id }}" data-emergencia-tipo="{{ emergencia.tipo }}"
                                     data-emergencia-direccion="{{ emergencia.direccion }}" data-emergencia-fecha_hora_alarma="{{ emergencia.fecha_hora_alarma|date:'Y-m-d\TH:i' }}"
+                                    data-emergencia-fecha-termino="{{ emergencia.registro_operativo.fecha_termino|default:emergencia.fecha_hora_alarma|date:'Y-m-d' }}"
+                                    data-emergencia-hora-despacho="{{ emergencia.registro_operativo.hora_despacho|default:emergencia.fecha_hora_alarma|time:'H:i' }}"
+                                    data-emergencia-hora-llegada="{{ emergencia.registro_operativo.hora_llegada|time:'H:i' }}"
+                                    data-emergencia-kilometraje-despacho="{{ emergencia.registro_operativo.kilometraje_despacho|default_if_none:'' }}"
+                                    data-emergencia-kilometraje-llegada="{{ emergencia.registro_operativo.kilometraje_llegada|default_if_none:'' }}"
+                                    data-emergencia-maquinista="{{ emergencia.registro_operativo.maquinista_id|default_if_none:'' }}"
                                     data-emergencia-descripcion="{{ emergencia.descripcion }}" data-emergencia-oficial_a_cargo="{{ emergencia.oficial_a_cargo.id }}"
                                     data-emergencia-estado="{{ emergencia.estado }}" data-emergencia-unidades="{% for unidad_id in emergencia.unidades_ids %}{{ unidad_id }}{% if not forloop.last %},{% endif %}{% endfor %}"
                                     data-emergencia-asistencia="{{ emergencia.asistencia_unidades_json }}"><i class="bi bi-pencil-fill me-1"></i>Editar</button>
@@ -613,6 +625,37 @@ document.addEventListener('DOMContentLoaded', function () {
                                 <div class="invalid-feedback d-block">{{ error }}</div>
                             {% endfor %}
                         </div>
+                        <div class="col-md-6">
+                            <label for="{{ form.fecha_termino.id_for_label }}" class="form-label">Fecha de llegada (si cambia de día)</label>
+                            {{ form.fecha_termino }}
+                            {% for error in form.fecha_termino.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                        </div>
+                        <div class="col-md-6">
+                            <label for="{{ form.hora_despacho.id_for_label }}" class="form-label">Hora de despacho</label>
+                            {{ form.hora_despacho }}
+                            {% for error in form.hora_despacho.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                        </div>
+                        <div class="col-md-6">
+                            <label for="{{ form.hora_llegada.id_for_label }}" class="form-label">Hora de llegada</label>
+                            {{ form.hora_llegada }}
+                            {% for error in form.hora_llegada.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                        </div>
+                        <div class="col-md-6">
+                            <label for="{{ form.kilometraje_despacho.id_for_label }}" class="form-label">Kilometraje de despacho</label>
+                            {{ form.kilometraje_despacho }}
+                            {% for error in form.kilometraje_despacho.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                        </div>
+                        <div class="col-md-6">
+                            <label for="{{ form.kilometraje_llegada.id_for_label }}" class="form-label">Kilometraje de llegada</label>
+                            {{ form.kilometraje_llegada }}
+                            {% for error in form.kilometraje_llegada.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                        </div>
+                        <div class="col-md-6">
+                            <label for="{{ form.maquinista.id_for_label }}" class="form-label">Maquinista <span class="text-danger">*</span></label>
+                            {{ form.maquinista }}
+                            <div class="form-text">Obligatorio para finalizar el registro; al guardar incompleto puedes agregarlo después.</div>
+                            {% for error in form.maquinista.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                        </div>
                          <div class="col-md-6">
                             <label for="{{ form.estado.id_for_label }}" class="form-label">Estado Actual</label>
                             {{ form.estado }}
@@ -775,6 +818,33 @@ document.addEventListener('DOMContentLoaded', function () {
                         <div class="col-md-6">
                             <label for="edit_fecha_hora_alarma" class="form-label">Fecha y Hora de Alarma</label>
                             <input type="datetime-local" id="edit_fecha_hora_alarma" name="fecha_hora_alarma" class="form-control">
+                        </div>
+                        <div class="col-md-6">
+                            <label for="edit_fecha_termino" class="form-label">Fecha de llegada (si cambia de día)</label>
+                            <input type="date" id="edit_fecha_termino" name="fecha_termino" class="form-control">
+                        </div>
+                        <div class="col-md-6">
+                            <label for="edit_hora_despacho" class="form-label">Hora de despacho</label>
+                            <input type="time" id="edit_hora_despacho" name="hora_despacho" class="form-control">
+                        </div>
+                        <div class="col-md-6">
+                            <label for="edit_hora_llegada" class="form-label">Hora de llegada</label>
+                            <input type="time" id="edit_hora_llegada" name="hora_llegada" class="form-control">
+                        </div>
+                        <div class="col-md-6">
+                            <label for="edit_kilometraje_despacho" class="form-label">Kilometraje de despacho</label>
+                            <input type="number" min="0" step="1" id="edit_kilometraje_despacho" name="kilometraje_despacho" class="form-control">
+                        </div>
+                        <div class="col-md-6">
+                            <label for="edit_kilometraje_llegada" class="form-label">Kilometraje de llegada</label>
+                            <input type="number" min="0" step="1" id="edit_kilometraje_llegada" name="kilometraje_llegada" class="form-control">
+                        </div>
+                        <div class="col-md-6">
+                            <label for="edit_maquinista" class="form-label">Maquinista <span class="text-danger">*</span></label>
+                            <select id="edit_maquinista" name="maquinista" class="form-select">
+                                {% for choice in form.maquinista.field.choices %}<option value="{{ choice.0 }}">{{ choice.1 }}</option>{% endfor %}
+                            </select>
+                            <div class="form-text">Obligatorio para finalizar el registro; al guardar incompleto puedes agregarlo después.</div>
                         </div>
                          <div class="col-md-6">
                             <label for="edit_estado" class="form-label">Estado Actual</label>
@@ -1175,6 +1245,12 @@ document.addEventListener('DOMContentLoaded', function () {
         form.querySelector('#edit_tipo').value = button.dataset.emergenciaTipo;
         form.querySelector('#edit_direccion').value = button.dataset.emergenciaDireccion;
         form.querySelector('#edit_fecha_hora_alarma').value = button.dataset.emergenciaFecha_hora_alarma;
+        form.querySelector('#edit_fecha_termino').value = button.dataset.emergenciaFechaTermino || '';
+        form.querySelector('#edit_hora_despacho').value = button.dataset.emergenciaHoraDespacho || '';
+        form.querySelector('#edit_hora_llegada').value = button.dataset.emergenciaHoraLlegada || '';
+        form.querySelector('#edit_kilometraje_despacho').value = button.dataset.emergenciaKilometrajeDespacho || '';
+        form.querySelector('#edit_kilometraje_llegada').value = button.dataset.emergenciaKilometrajeLlegada || '';
+        form.querySelector('#edit_maquinista').value = button.dataset.emergenciaMaquinista || '';
         form.querySelector('#edit_descripcion').value = button.dataset.emergenciaDescripcion;
         form.querySelector('#edit_oficial_a_cargo').value = button.dataset.emergenciaOficial_a_cargo;
         form.querySelector('#edit_estado').value = button.dataset.emergenciaEstado;
