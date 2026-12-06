@@ -1,4 +1,5 @@
 import json
+from datetime import timedelta
 from django import forms
 from django.contrib.auth.forms import UserCreationForm, AuthenticationForm, PasswordChangeForm as AuthPasswordChangeForm
 from django.core.exceptions import ValidationError
@@ -894,7 +895,14 @@ class EmergenciaForm(forms.ModelForm):
             if registro_operativo.obac_voluntario_id and not self.fields['oficial_a_cargo'].queryset.filter(pk=registro_operativo.obac_voluntario_id).exists():
                 self.fields['oficial_a_cargo'].queryset = self.fields['oficial_a_cargo'].queryset | Usuario.objects.filter(pk=registro_operativo.obac_voluntario_id)
             self.initial.setdefault('oficial_a_cargo', registro_operativo.obac_voluntario_id)
-            self.initial.setdefault('fecha_termino', registro_operativo.fecha_termino)
+            fecha_termino = registro_operativo.fecha_termino
+            if fecha_termino is None and alarma:
+                local_alarma = timezone.localtime(alarma) if timezone.is_aware(alarma) else alarma
+                fecha_termino = local_alarma.date()
+                hora_despacho = registro_operativo.hora_despacho or local_alarma.time().replace(tzinfo=None)
+                if registro_operativo.hora_llegada and registro_operativo.hora_llegada < hora_despacho:
+                    fecha_termino += timedelta(days=1)
+            self.initial.setdefault('fecha_termino', fecha_termino)
             self.initial.setdefault('hora_despacho', registro_operativo.hora_despacho)
             self.initial.setdefault('hora_llegada', registro_operativo.hora_llegada)
             self.initial.setdefault('kilometraje_despacho', registro_operativo.kilometraje_despacho)
@@ -905,7 +913,10 @@ class EmergenciaForm(forms.ModelForm):
         elif alarma:
             local_alarma = timezone.localtime(alarma) if timezone.is_aware(alarma) else alarma
             self.initial.setdefault('hora_despacho', local_alarma.time().replace(tzinfo=None))
-            self.initial.setdefault('fecha_termino', local_alarma.date())
+            fecha_termino = local_alarma.date()
+            if self.initial.get('hora_llegada') and self.initial.get('hora_despacho') and self.initial['hora_llegada'] < self.initial['hora_despacho']:
+                fecha_termino += timedelta(days=1)
+            self.initial.setdefault('fecha_termino', fecha_termino)
         self.fields['direccion'].required = False
         self.fields['fecha_hora_alarma'].required = False
         self.fields['descripcion'].required = False

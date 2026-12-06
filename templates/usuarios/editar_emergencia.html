@@ -100,11 +100,12 @@
                     <label for="{{ form.novedades_unidad.id_for_label }}" class="form-label">Novedades de la unidad</label>
                     {{ form.novedades_unidad }}{{ form.novedades_unidad.errors }}
                 </div>
+                {% if emergencia.documento_adjunto %}
                 <div class="col-12">
-                    <label for="{{ form.documento_adjunto.id_for_label }}" class="form-label">Documento adjunto (opcional)</label>
-                    {% if emergencia.documento_adjunto %}<div class="form-text mb-2">Archivo actual: <a href="{{ emergencia.documento_adjunto.url }}" target="_blank" rel="noopener">Ver documento</a>. Deja el campo vacío para conservarlo.</div>{% endif %}
-                    {{ form.documento_adjunto }}{{ form.documento_adjunto.errors }}
+                    <span class="form-label d-block">Documento adjunto existente</span>
+                    <a href="{{ emergencia.documento_adjunto.url }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary"><i class="bi bi-paperclip me-1"></i>Ver documento</a>
                 </div>
+                {% endif %}
             </div>
 
             <div class="d-flex flex-column flex-sm-row justify-content-end gap-2 border-top mt-4 pt-3">
@@ -181,7 +182,7 @@ document.addEventListener('DOMContentLoaded', function () {
         if (unitId) select.value = String(unitId);
         function renderAttendance(ids) {
             list.replaceChildren();
-            attendees.forEach((person) => {
+            asistentes.forEach((person) => {
                 const label = document.createElement('label'); label.className = 'form-check d-flex gap-2 py-1';
                 const input = document.createElement('input'); input.type = 'checkbox'; input.className = 'form-check-input'; input.value = person.id; input.dataset.attendee = '';
                 input.checked = ids.includes(Number(person.id)); input.addEventListener('change', sync);
