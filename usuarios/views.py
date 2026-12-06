@@ -150,8 +150,20 @@ def _fecha_local_abono(valor):
     return timezone.localtime(valor).date() if timezone.is_aware(valor) else valor.date()
 
 
+def _limite_datetime_abono(valor, incluir_dia_siguiente=False):
+    fecha = parse_date(valor) if isinstance(valor, str) else valor
+    if not fecha:
+        return None
+    if incluir_dia_siguiente:
+        fecha += timedelta(days=1)
+    momento = datetime.combine(fecha, datetime.min.time())
+    return timezone.make_aware(momento, timezone.get_current_timezone())
+
+
 def _construir_eventos_abono(fecha_inicio=None, fecha_fin=None):
     eventos = []
+    inicio_dt = _limite_datetime_abono(fecha_inicio)
+    fin_exclusivo_dt = _limite_datetime_abono(fecha_fin, incluir_dia_siguiente=True)
     usuarios_por_compania = {}
     compania_por_usuario = {}
     for usuario_id, compania_id in Usuario.objects.filter(is_active=True, compania__isnull=False).values_list('pk', 'compania_id'):
@@ -167,10 +179,10 @@ def _construir_eventos_abono(fecha_inicio=None, fecha_fin=None):
     actividades = Capacitacion.objects.select_related('curso_malla').prefetch_related(
         'asistentes', 'companias_invitadas', 'convocados',
     )
-    if fecha_inicio:
-        actividades = actividades.filter(fecha_inicio__date__gte=fecha_inicio)
-    if fecha_fin:
-        actividades = actividades.filter(fecha_inicio__date__lte=fecha_fin)
+    if inicio_dt:
+        actividades = actividades.filter(fecha_inicio__gte=inicio_dt)
+    if fin_exclusivo_dt:
+        actividades = actividades.filter(fecha_inicio__lt=fin_exclusivo_dt)
     for actividad in actividades:
         fecha = _fecha_local_abono(actividad.fecha_inicio)
         if not fecha:
@@ -198,10 +210,10 @@ def _construir_eventos_abono(fecha_inicio=None, fecha_fin=None):
     emergencias = Emergencia.objects.prefetch_related(
         'asistentes', 'convocados', 'unidades_asistencia__asistentes', 'unidades_asistencia__unidad',
     )
-    if fecha_inicio:
-        emergencias = emergencias.filter(fecha_hora_alarma__date__gte=fecha_inicio)
-    if fecha_fin:
-        emergencias = emergencias.filter(fecha_hora_alarma__date__lte=fecha_fin)
+    if inicio_dt:
+        emergencias = emergencias.filter(fecha_hora_alarma__gte=inicio_dt)
+    if fin_exclusivo_dt:
+        emergencias = emergencias.filter(fecha_hora_alarma__lt=fin_exclusivo_dt)
     for emergencia in emergencias:
         fecha = _fecha_local_abono(emergencia.fecha_hora_alarma)
         if not fecha:
@@ -230,10 +242,10 @@ def _construir_eventos_abono(fecha_inicio=None, fecha_fin=None):
     salidas = SalidaTerreno.objects.prefetch_related(
         'unidades__compania', 'asistencias_unidades__asistentes', 'convocados',
     )
-    if fecha_inicio:
-        salidas = salidas.filter(fecha_hora_salida__date__gte=fecha_inicio)
-    if fecha_fin:
-        salidas = salidas.filter(fecha_hora_salida__date__lte=fecha_fin)
+    if inicio_dt:
+        salidas = salidas.filter(fecha_hora_salida__gte=inicio_dt)
+    if fin_exclusivo_dt:
+        salidas = salidas.filter(fecha_hora_salida__lt=fin_exclusivo_dt)
     salidas = list(salidas)
     registros_por_salida = {}
     salida_ids = [salida.pk for salida in salidas]
