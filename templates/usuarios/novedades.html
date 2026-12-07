@@ -2,18 +2,33 @@
 {% block title %}Novedades - {{ block.super }}{% endblock %}
 {% block content %}
 <header class="d-flex justify-content-between align-items-center gap-3 pb-3 mb-4 border-bottom flex-wrap">
-    <div><h1 class="h2 mb-1">Novedades</h1><p class="text-muted mb-0">Avisos dirigidos a tu cuenta.</p></div>
-    <a href="{% url 'dashboard' %}" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i>Volver al inicio</a>
+    <div><h1 class="h2 mb-1">Novedades</h1><p class="text-muted mb-0">Tablón de avisos y comunicaciones del Cuerpo.</p></div>
+    <div class="d-flex gap-2">
+        {% if puede_publicar_avisos %}<a href="{% url 'administracion' %}?tab=avisos" class="btn btn-danger"><i class="bi bi-plus-lg me-1"></i>Publicar aviso</a>{% endif %}
+        <a href="{% url 'dashboard' %}" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i>Volver al inicio</a>
+    </div>
 </header>
-<section class="card shadow-sm"><div class="card-header bg-danger text-white fw-semibold"><i class="bi bi-megaphone-fill me-2"></i>Avisos recibidos</div>
+<section class="card shadow-sm">
+    <div class="card-header bg-danger text-white fw-semibold"><i class="bi bi-megaphone-fill me-2"></i>Tablón de avisos</div>
+    <div class="card-body border-bottom">
+        <div class="d-flex flex-wrap gap-2" role="group" aria-label="Filtrar avisos por categoría">
+            <a class="btn btn-sm {% if not categoria_seleccionada %}btn-danger{% else %}btn-outline-danger{% endif %}" href="{% url 'novedades' %}">Todos</a>
+            {% for codigo, nombre in categorias %}
+            <a class="btn btn-sm {% if categoria_seleccionada == codigo %}btn-danger{% else %}btn-outline-danger{% endif %}" href="{% url 'novedades' %}?categoria={{ codigo }}">{{ nombre }}</a>
+            {% endfor %}
+        </div>
+    </div>
     <div class="list-group list-group-flush">
         {% for destinatario in avisos %}
         <article class="list-group-item p-3">
-            <div class="d-flex justify-content-between gap-3 flex-wrap"><h2 class="h5 mb-1">{{ destinatario.aviso.titulo }}</h2><small class="text-muted">{{ destinatario.aviso.fecha_creacion|date:'d/m/Y H:i' }}</small></div>
+            <div class="d-flex justify-content-between gap-3 flex-wrap">
+                <div><span class="badge text-bg-danger mb-2">{{ destinatario.aviso.get_categoria_display }}</span><h2 class="h5 mb-1">{{ destinatario.aviso.titulo }}</h2></div>
+                <small class="text-muted">{{ destinatario.aviso.fecha_creacion|date:'d/m/Y H:i' }}</small>
+            </div>
             <p class="mb-1" style="white-space:pre-line">{{ destinatario.aviso.mensaje }}</p>
             <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap"><small class="text-muted">Enviado por {{ destinatario.aviso.creado_por.nombre_operativo }}</small><a class="btn btn-sm {% if destinatario.leido %}btn-outline-secondary{% else %}btn-danger{% endif %}" href="{% url 'aviso_leer' destinatario.id %}">{% if destinatario.leido %}Ver aviso{% else %}Marcar como leído{% endif %}</a></div>
         </article>
-        {% empty %}<div class="text-center text-muted py-5"><i class="bi bi-inbox fs-2 d-block mb-2"></i>No tienes avisos todavía.</div>{% endfor %}
+        {% empty %}<div class="text-center text-muted py-5"><i class="bi bi-inbox fs-2 d-block mb-2"></i>No hay avisos{% if categoria_seleccionada %} de esta categoría{% endif %}.</div>{% endfor %}
     </div>
 </section>
 {% endblock %}

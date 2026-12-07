@@ -1180,8 +1180,17 @@ class CuotaVoluntario(models.Model):
         ]
 
 class Aviso(models.Model):
+    CATEGORIA_CHOICES = [
+        ('comunicado', 'Comunicado'),
+        ('orden_dia', 'Orden del día'),
+        ('citacion', 'Citación'),
+        ('vehiculo', 'Estado de carro'),
+        ('recordatorio', 'Recordatorio'),
+        ('otro', 'Otro'),
+    ]
     titulo = models.CharField(max_length=200)
     mensaje = models.TextField()
+    categoria = models.CharField(max_length=20, choices=CATEGORIA_CHOICES, default='comunicado', db_index=True)
     creado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='avisos_creados')
     fecha_creacion = models.DateTimeField(auto_now_add=True)
     

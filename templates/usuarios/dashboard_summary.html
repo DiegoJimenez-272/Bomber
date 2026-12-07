@@ -258,6 +258,29 @@
         </div>
     </div>
 
+    <section class="card shadow-sm mb-4">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <h5 class="card-title mb-0"><i class="bi bi-megaphone-fill text-danger me-2"></i>Últimos avisos</h5>
+            {% if puede_ver_novedades %}<a href="{% url 'novedades' %}" class="btn btn-sm btn-outline-danger">Ver tablón</a>{% endif %}
+        </div>
+        <div class="list-group list-group-flush">
+            {% for destinatario in avisos_recientes %}
+            <a href="{% url 'aviso_leer' destinatario.id %}" class="list-group-item list-group-item-action">
+                <div class="d-flex justify-content-between align-items-start gap-3">
+                    <div>
+                        <span class="badge text-bg-danger mb-1">{{ destinatario.aviso.get_categoria_display }}</span>
+                        <div class="fw-semibold">{{ destinatario.aviso.titulo }}</div>
+                        <small class="text-muted">{{ destinatario.aviso.mensaje|truncatechars:150 }}</small>
+                    </div>
+                    <small class="text-muted text-nowrap">{{ destinatario.aviso.fecha_creacion|date:"d/m/Y" }}</small>
+                </div>
+            </a>
+            {% empty %}
+            <div class="list-group-item text-center text-muted py-4">No tienes avisos recientes.</div>
+            {% endfor %}
+        </div>
+    </section>
+
     {% if request.user.is_superuser %}
     <!-- Modal Generar Reporte Personalizado -->
     <div class="modal fade" id="modalGenerarReporte" tabindex="-1" aria-labelledby="modalGenerarReporteLabel" aria-hidden="true">

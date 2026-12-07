@@ -747,7 +747,15 @@ def novedades_view(request):
         return redirect('dashboard')
 
     avisos = AvisoDestinatario.objects.filter(usuario=request.user).select_related('aviso', 'aviso__creado_por').order_by('-aviso__fecha_creacion')
-    return render(request, 'usuarios/novedades.html', {'avisos': avisos})
+    categoria = request.GET.get('categoria', '')
+    if categoria in dict(Aviso.CATEGORIA_CHOICES):
+        avisos = avisos.filter(aviso__categoria=categoria)
+    return render(request, 'usuarios/novedades.html', {
+        'avisos': avisos,
+        'categorias': Aviso.CATEGORIA_CHOICES,
+        'categoria_seleccionada': categoria,
+        'puede_publicar_avisos': request.user.is_superuser or bool(rol and rol.editar_avisos),
+    })
 
 
 def _puede_ver_licencias_voluntario(usuario, compania_id):
@@ -895,6 +903,9 @@ def dashboard_summary_view(request):
 
     # --- Próximos Cursos ---
     upcoming_courses = Capacitacion.objects.filter(fecha_inicio__gte=timezone.now()).order_by('fecha_inicio')[:5]
+    avisos_recientes = AvisoDestinatario.objects.filter(
+        usuario=request.user
+    ).select_related('aviso', 'aviso__creado_por').order_by('-aviso__fecha_creacion')[:5]
 
     # Compañías para el filtro (solo para superuser)
     companias_para_filtro = Compania.objects.all() if request.user.is_superuser else None
@@ -924,6 +935,8 @@ def dashboard_summary_view(request):
         'inventario_data': json.dumps(inventario_data),
         'recent_activity': recent_activity,
         'upcoming_courses': upcoming_courses,
+        'avisos_recientes': avisos_recientes,
+        'puede_ver_novedades': request.user.is_superuser or bool(request.user.rol and request.user.rol.ver_novedades),
         'companias_para_filtro': companias_para_filtro,
         'filtro_compania_caja': filtro_compania_caja,
         'nombre_caja': nombre_caja,
@@ -2642,10 +2655,13 @@ def vehiculo_edit_view(request, vehiculo_id):
     if request.method == 'POST':
         form = VehiculoForm(request.POST, instance=vehiculo, user=request.user)
         if form.is_valid():
+            estado_anterior = vehiculo.estado
             vehiculo = form.save(commit=False)
             if not puede_gestionar_inventario_global(request.user):
                 vehiculo.compania = request.user.compania
             vehiculo.save()
+            if vehiculo.estado != estado_anterior:
+                _publicar_aviso_cambio_vehiculo(vehiculo, request.user, estado_anterior)
             messages.success(request, f'Carro "{vehiculo.nombre}" actualizado exitosamente.')
             return redirect('vehiculo_hoja_vida', vehiculo_id=vehiculo.id)
         messages.error(request, 'Error al actualizar el carro. Revisa los campos indicados.')
@@ -2714,8 +2730,10 @@ def vehiculo_hoja_vida_view(request, vehiculo_id):
                 ronda.registrado_por = request.user
             ronda.save()
             if accion == 'registrar_ronda' and ronda.estado_operativo and vehiculo.estado != ronda.estado_operativo:
+                estado_anterior = vehiculo.estado
                 vehiculo.estado = ronda.estado_operativo
                 vehiculo.save(update_fields=['estado'])
+                _publicar_aviso_cambio_vehiculo(vehiculo, request.user, estado_anterior)
             messages.success(request, 'La ronda del carro se guardó correctamente.')
             return redirect(f"{reverse('vehiculo_hoja_vida', kwargs={'vehiculo_id': vehiculo.id})}?tab=rondas")
         messages.error(request, 'No se pudo guardar la ronda. Revisa los campos indicados.')
@@ -4928,6 +4946,38 @@ def user_create_view(request):
             return render(request, 'usuarios/administracion.html', context)
     return redirect_to_previous_page(request, reverse('administracion'))
 
+
+def _publicar_aviso_cambio_vehiculo(vehiculo, actor, estado_anterior):
+    """Publica en el tablón los cambios de disponibilidad relevantes de un carro."""
+    estados_fuera = {'En Taller', 'Fuera de Servicio'}
+    estados_servicio = {'Disponible', 'En Servicio'}
+    if vehiculo.estado in estados_fuera:
+        titulo = f'{vehiculo.nombre} fuera de servicio'
+        mensaje = f'El carro {vehiculo.nombre} ({vehiculo.compania.nombre}) quedó en estado {vehiculo.get_estado_display()}.'
+    elif estado_anterior in estados_fuera and vehiculo.estado in estados_servicio:
+        titulo = f'{vehiculo.nombre} de vuelta en servicio'
+        mensaje = f'El carro {vehiculo.nombre} ({vehiculo.compania.nombre}) volvió a estar {vehiculo.get_estado_display().lower()}.'
+    else:
+        return
+
+    destinatarios_usuarios = Usuario.objects.filter(is_active=True, compania=vehiculo.compania)
+    aviso = Aviso.objects.create(
+        titulo=titulo,
+        mensaje=mensaje,
+        categoria='vehiculo',
+        creado_por=actor,
+    )
+    destinatarios = [AvisoDestinatario(aviso=aviso, usuario=usuario) for usuario in destinatarios_usuarios]
+    AvisoDestinatario.objects.bulk_create(destinatarios)
+    filas = AvisoDestinatario.objects.filter(aviso=aviso)
+    Notificacion.objects.bulk_create([
+        Notificacion(
+            usuario=fila.usuario,
+            mensaje=f'📢 {aviso.titulo}',
+            link=f'/avisos/{fila.id}/leer/',
+        ) for fila in filas
+    ])
+
 @admin_required
 def user_edit_view(request, user_id):
     if not request.user.is_superuser:
@@ -5124,7 +5174,7 @@ def aviso_create_view(request):
                 correo.attach_alternative(cuerpo_html, 'text/html')
                 avisos_por_correo.append(correo)
 
-            if avisos_por_correo:
+            if form.cleaned_data.get('enviar_correo') and avisos_por_correo:
                 try:
                     correos_enviados = sum(correo.send(fail_silently=False) for correo in avisos_por_correo)
                 except Exception:
@@ -5135,8 +5185,10 @@ def aviso_create_view(request):
                         messages.success(request, 'Aviso enviado por correo y notificado en el sistema a los destinatarios seleccionados.')
                     else:
                         messages.warning(request, 'El aviso quedó publicado en el sistema, pero no se enviaron todos los correos.')
+            elif form.cleaned_data.get('enviar_correo'):
+                messages.success(request, 'Aviso publicado en el sistema; los destinatarios no tienen correo registrado.')
             else:
-                messages.success(request, 'Aviso enviado en el sistema. Los destinatarios seleccionados no tienen correo registrado.')
+                messages.success(request, 'Aviso publicado en el tablón y notificado en la campanita.')
         else:
             messages.error(request, 'Error al enviar el aviso.')
     return redirect_to_previous_page(request, reverse('administracion'))

@@ -1678,6 +1678,13 @@ class ReporteErrorForm(forms.Form):
 
 
 class AvisoForm(forms.ModelForm):
+    enviar_correo = forms.BooleanField(
+        required=False,
+        initial=False,
+        label='Enviar también por correo',
+        help_text='La campanita y el tablón se actualizan siempre. Marca esta opción para enviar una copia por email.',
+        widget=forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+    )
     usuarios = forms.ModelMultipleChoiceField(
         queryset=Usuario.objects.none(),
         widget=forms.CheckboxSelectMultiple(attrs={'class': 'form-check-input'}),
@@ -1693,8 +1700,9 @@ class AvisoForm(forms.ModelForm):
 
     class Meta:
         model = Aviso
-        fields = ['titulo', 'mensaje']
+        fields = ['categoria', 'titulo', 'mensaje']
         widgets = {
+            'categoria': forms.Select(attrs={'class': 'form-select'}),
             'titulo': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Ej: Reunión Extraordinaria o Aviso Importante'}),
             'mensaje': forms.Textarea(attrs={'class': 'form-control', 'rows': 4, 'placeholder': 'Escribe el mensaje del aviso...'}),
         }
