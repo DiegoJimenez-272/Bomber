@@ -86,8 +86,8 @@
                 <div class="form-check form-switch mb-3">{{ aviso_form.enviar_correo }}<label class="form-check-label" for="{{ aviso_form.enviar_correo.id_for_label }}">Enviar también por correo</label><div class="form-text">La campanita siempre notificará. {{ aviso_form.enviar_correo.help_text }}</div></div>
                 <div class="border rounded custom-scroll-list" id="aviso-users-list" style="max-height:240px;overflow-y:auto">
                     {% for usuario in usuarios_aviso %}
-                    <label class="form-check m-0 px-3 py-2 border-bottom aviso-recipient-row" data-recipient-name="{{ usuario.get_full_name|lower }}" data-recipient-company="{{ usuario.compania_id|default_if_none:'sin-compania' }}">
-                        <input class="form-check-input" type="checkbox" name="{{ aviso_form.usuarios.html_name }}" value="{{ usuario.pk }}" id="id_aviso_usuario_{{ usuario.pk }}">
+                    <label class="d-flex align-items-center gap-2 px-3 py-2 mb-0 border-bottom aviso-recipient-row" style="cursor:pointer" data-recipient-name="{{ usuario.get_full_name|lower }}" data-recipient-company="{{ usuario.compania_id|default_if_none:'sin-compania' }}">
+                        <input class="form-check-input m-0 flex-shrink-0" type="checkbox" name="{{ aviso_form.usuarios.html_name }}" value="{{ usuario.pk }}" id="id_aviso_usuario_{{ usuario.pk }}">
                         <span class="form-check-label">{{ usuario.nombre_operativo }}{% if usuario.compania %} <small class="text-muted">· {{ usuario.compania.nombre }}</small>{% endif %}</span>
                     </label>
                     {% empty %}<p class="text-muted text-center py-3 mb-0">No hay usuarios activos disponibles.</p>{% endfor %}
