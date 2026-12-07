@@ -175,14 +175,7 @@
             </button>
         </li>
         {% endif %}
-        {% if request.user.is_superuser or request.user.rol.ver_avisos %}
-        <li class="nav-item" role="presentation">
-            <button class="nav-link {% if not request.user.is_superuser %}active{% endif %}" id="avisos-tab" data-bs-toggle="tab" data-bs-target="#avisos" type="button" role="tab" aria-controls="avisos" aria-selected="{% if not request.user.is_superuser %}true{% else %}false{% endif %}">
-                <i class="bi bi-megaphone-fill"></i>
-                <span>Avisos</span>
-            </button>
-        </li>
-        {% endif %}
+
     </ul>
 
     <div class="tab-content" id="adminTabContent">
@@ -458,88 +451,6 @@
         </div>
         {% endif %}
 
-        {% if request.user.is_superuser or request.user.rol.ver_avisos %}
-        <!-- Pestaña de Avisos -->
-        <div class="tab-pane fade {% if not request.user.is_superuser %}show active{% endif %}" id="avisos" role="tabpanel" aria-labelledby="avisos-tab">
-            <div class="card shadow-sm mt-3">
-                <div class="card-header d-flex justify-content-between align-items-center">
-                    <div class="d-flex flex-grow-1 gap-2 align-items-center me-3">
-                        <span class="text-nowrap fw-bold me-2">Avisos Enviados</span>
-                        <div class="input-group" style="max-width: 400px;">
-                            <span class="input-group-text"><i class="bi bi-search"></i></span>
-                            <input class="form-control" type="search" id="avisoSearchInput" placeholder="Escribe para buscar avisos...">
-                        </div>
-                    </div>
-                    {% if request.user.is_superuser or request.user.rol.editar_avisos %}
-                    <button class="btn btn-sm btn-danger flex-shrink-0" data-bs-toggle="modal" data-bs-target="#createAvisoModal">
-                        <i class="bi bi-plus-lg me-1"></i> Nuevo Aviso
-                    </button>
-                    {% endif %}
-                </div>
-                <div class="card-body">
-                    <div class="accordion" id="accordionAvisos">
-                        {% for aviso in avisos %}
-                        <div class="accordion-item aviso-item">
-                            <h2 class="accordion-header" id="headingAviso{{ aviso.id }}">
-                                <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapseAviso{{ aviso.id }}" aria-expanded="false" aria-controls="collapseAviso{{ aviso.id }}">
-                                    <span class="badge text-bg-danger me-2">{{ aviso.get_categoria_display }}</span><strong class="aviso-titulo">{{ aviso.titulo }}</strong> &nbsp;- <span class="text-muted small ms-2">{{ aviso.fecha_creacion|date:"d/m/Y H:i" }}</span>
-                                </button>
-                            </h2>
-                            <div id="collapseAviso{{ aviso.id }}" class="accordion-collapse collapse" aria-labelledby="headingAviso{{ aviso.id }}" data-bs-parent="#accordionAvisos">
-                                <div class="accordion-body">
-                                    <div class="d-flex justify-content-between align-items-start mb-3">
-                                        <p class="mb-0 aviso-mensaje">{{ aviso.mensaje }}</p>
-                                        {% if request.user.is_superuser or request.user.rol.editar_avisos %}
-                                        <button class="btn btn-sm btn-outline-danger ms-3 flex-shrink-0" data-bs-toggle="modal" data-bs-target="#deleteAvisoModal-{{ aviso.id }}">
-                                            <i class="bi bi-trash-fill"></i> Eliminar
-                                        </button>
-                                        {% endif %}
-                                    </div>
-                                    <h6 class="mt-4 mb-2">Estado de Lectura:</h6>
-                                    <div class="table-responsive">
-                                        <table class="table table-sm table-bordered text-center align-middle">
-                                            <thead class="table-light">
-                                                <tr>
-                                                    <th class="text-start">Usuario</th>
-                                                    <th>Estado</th>
-                                                    <th>Fecha de Lectura</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                                {% for dest in aviso.destinatarios.all %}
-                                                <tr>
-                                                    <td class="text-start">{{ dest.usuario.get_full_name }}</td>
-                                                    <td>
-                                                        {% if dest.leido %}
-                                                            <span class="badge bg-success">Leído</span>
-                                                        {% else %}
-                                                            <span class="badge bg-secondary">No Leído</span>
-                                                        {% endif %}
-                                                    </td>
-                                                    <td>
-                                                        {% if dest.leido %}
-                                                            {{ dest.fecha_lectura|date:"d/m/Y H:i" }}
-                                                        {% else %}
-                                                            -
-                                                        {% endif %}
-                                                    </td>
-                                                </tr>
-                                                {% endfor %}
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                        {% empty %}
-                        <div class="text-center text-muted py-4">No hay avisos enviados.</div>
-                        {% endfor %}
-                        <div class="text-center text-muted py-4" id="no-avisos-found-msg" style="display: none;">No se encontraron avisos que coincidan con la búsqueda.</div>
-                    </div>
-                </div>
-            </div>
-        </div>
-        {% endif %}
     </div>
 </main>
 
@@ -827,21 +738,10 @@
                                 <div class="form-check form-switch mb-0 fs-5 edit-toggle" title="Permite registrar o modificar presupuestos de proyectos">{{ rol_form.editar_proyectos }}</div>
                             </div>
                         </div>
-                        <div class="row g-0 py-2 align-items-center permission-row border-top">
-                            <div class="col-6 px-3">
-                                <i class="bi bi-megaphone-fill text-secondary me-2"></i> <strong>Avisos</strong>
-                            </div>
-                            <div class="col-3 d-flex justify-content-center">
-                                <div class="form-check form-switch mb-0 fs-5 view-toggle">{{ rol_form.ver_avisos }}</div>
-                            </div>
-                            <div class="col-3 d-flex justify-content-center">
-                                <div class="form-check form-switch mb-0 fs-5 edit-toggle" title="Permite crear y eliminar avisos">{{ rol_form.editar_avisos }}</div>
-                            </div>
-                        </div>
                         <div class="row g-0 py-2 align-items-center permission-row">
-                            <div class="col-6 px-3"><i class="bi bi-megaphone-fill text-secondary me-2"></i> <strong>Novedades (avisos)</strong></div>
-                            <div class="col-3 d-flex justify-content-center"><div class="form-check form-switch mb-0 fs-5 view-toggle" title="Permite consultar los avisos recibidos">{{ rol_form.ver_novedades }}</div></div>
-                            <div class="col-3 d-flex justify-content-center"><span class="text-muted small">—</span></div>
+                            <div class="col-6 px-3"><i class="bi bi-megaphone-fill text-secondary me-2"></i> <strong>Novedades / tablón de avisos</strong></div>
+                            <div class="col-3 d-flex justify-content-center"><div class="form-check form-switch mb-0 fs-5 view-toggle" title="Permite consultar Novedades y avisos recibidos">{{ rol_form.ver_novedades }}</div></div>
+                            <div class="col-3 d-flex justify-content-center"><div class="form-check form-switch mb-0 fs-5 edit-toggle" title="Permite publicar y eliminar avisos">{{ rol_form.editar_avisos }}</div></div>
                         </div>
                         <div class="row g-0 py-2 border-top align-items-center permission-row">
                             <div class="col-6 px-3"><i class="bi bi-people-fill text-secondary me-2"></i> <strong>Voluntarios</strong></div>
@@ -1036,21 +936,10 @@
                                 <div class="form-check form-switch mb-0 fs-5 edit-toggle"><input type="checkbox" class="form-check-input mt-0" name="editar_proyectos" {% if rol.editar_proyectos %}checked{% endif %}></div>
                             </div>
                         </div>
-                        <div class="row g-0 py-2 align-items-center permission-row border-top">
-                            <div class="col-6 px-3">
-                                <i class="bi bi-megaphone-fill text-secondary me-2"></i> <strong>Avisos</strong>
-                            </div>
-                            <div class="col-3 d-flex justify-content-center">
-                                <div class="form-check form-switch mb-0 fs-5 view-toggle"><input type="checkbox" class="form-check-input mt-0" name="ver_avisos" {% if rol.ver_avisos %}checked{% endif %}></div>
-                            </div>
-                            <div class="col-3 d-flex justify-content-center">
-                                <div class="form-check form-switch mb-0 fs-5 edit-toggle"><input type="checkbox" class="form-check-input mt-0" name="editar_avisos" {% if rol.editar_avisos %}checked{% endif %}></div>
-                            </div>
-                        </div>
                         <div class="row g-0 py-2 align-items-center permission-row">
-                            <div class="col-6 px-3"><i class="bi bi-megaphone-fill text-secondary me-2"></i> <strong>Novedades (avisos)</strong></div>
-                            <div class="col-3 d-flex justify-content-center"><div class="form-check form-switch mb-0 fs-5 view-toggle" title="Permite consultar los avisos recibidos"><input type="checkbox" class="form-check-input mt-0" name="ver_novedades" {% if rol.ver_novedades %}checked{% endif %}></div></div>
-                            <div class="col-3 d-flex justify-content-center"><span class="text-muted small">—</span><input type="hidden" name="editar_novedades" value="{% if rol.editar_novedades %}on{% endif %}"></div>
+                            <div class="col-6 px-3"><i class="bi bi-megaphone-fill text-secondary me-2"></i> <strong>Novedades / tablón de avisos</strong></div>
+                            <div class="col-3 d-flex justify-content-center"><div class="form-check form-switch mb-0 fs-5 view-toggle" title="Permite consultar Novedades y avisos recibidos"><input type="checkbox" class="form-check-input mt-0" name="ver_novedades" {% if rol.ver_novedades %}checked{% endif %}></div></div>
+                            <div class="col-3 d-flex justify-content-center"><div class="form-check form-switch mb-0 fs-5 edit-toggle" title="Permite publicar y eliminar avisos"><input type="checkbox" class="form-check-input mt-0" name="editar_avisos" {% if rol.editar_avisos %}checked{% endif %}></div><input type="hidden" name="ver_avisos" value="{% if rol.ver_avisos %}on{% endif %}"></div>
                         </div>
                         <div class="row g-0 py-2 border-top align-items-center permission-row">
                             <div class="col-6 px-3"><i class="bi bi-people-fill text-secondary me-2"></i> <strong>Voluntarios</strong></div>
@@ -1148,103 +1037,6 @@
     </div>
 {% endfor %}
 
-<!-- Modales para Avisos -->
-{% for aviso in avisos %}
-    <!-- Modal Eliminar Aviso -->
-    <div class="modal fade" id="deleteAvisoModal-{{ aviso.id }}" tabindex="-1" aria-labelledby="deleteAvisoModalLabel-{{ aviso.id }}" aria-hidden="true">
-        <div class="modal-dialog">
-            <div class="modal-content">
-                <div class="modal-header"><h5 class="modal-title" id="deleteAvisoModalLabel-{{ aviso.id }}">Confirmar Eliminación</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
-                <div class="modal-body">
-                    <p>¿Estás seguro de que quieres eliminar el aviso "<strong>{{ aviso.titulo }}</strong>"?</p>
-                    <p class="text-danger small">Esta acción no se puede deshacer. Se eliminarán los registros de lectura y notificaciones asociadas.</p>
-                </div>
-                <div class="modal-footer">
-                    <form action="{% url 'aviso_delete' aviso.id %}" method="post">
-                        {% csrf_token %}
-                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
-                        <button type="submit" class="btn btn-danger">Sí, eliminar</button>
-                    </form>
-                </div>
-            </div>
-        </div>
-    </div>
-{% endfor %}
-
-<!-- Modal Crear Aviso -->
-<div class="modal fade" id="createAvisoModal" tabindex="-1" aria-labelledby="createAvisoModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-lg">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title" id="createAvisoModalLabel">Enviar Aviso a Usuarios</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-            <form action="{% url 'aviso_create' %}" method="post">
-                {% csrf_token %}
-                <div class="modal-body">
-                    <div class="mb-3">
-                        <label class="form-label fw-bold">Tipo de aviso</label>
-                        {{ aviso_form.categoria }}
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label fw-bold">Título del Aviso</label>
-                        {{ aviso_form.titulo }}
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label fw-bold">Mensaje</label>
-                        {{ aviso_form.mensaje }}
-                    </div>
-                    <div class="mb-3">
-                        <div class="d-flex justify-content-between align-items-end mb-2">
-                            <label class="form-label mb-0 fw-bold">Seleccionar Destinatarios</label>
-                            <div>
-                                <button type="button" class="btn btn-sm btn-link text-decoration-none p-0 me-3" id="selectAllAvisoUsers"><i class="bi bi-check-all me-1"></i>Marcar todos</button>
-                                <button type="button" class="btn btn-sm btn-link text-decoration-none text-muted p-0" id="deselectAllAvisoUsers"><i class="bi bi-x-circle me-1"></i>Desmarcar todos</button>
-                            </div>
-                        </div>
-                        <div class="row g-2 mb-2">
-                            <div class="col-md-7">
-                                <input class="form-control" type="search" id="avisoRecipientNameFilter" placeholder="Filtrar por nombre..." aria-label="Filtrar destinatarios por nombre">
-                            </div>
-                            <div class="col-md-5">
-                                <select class="form-select" id="avisoRecipientCompanyFilter" aria-label="Filtrar destinatarios por compañía">
-                                    <option value="">Todas las compañías</option>
-                                    {% for compania in companias %}
-                                    <option value="{{ compania.id }}">{{ compania.nombre }}</option>
-                                    {% endfor %}
-                                    <option value="sin-compania">Sin compañía</option>
-                                </select>
-                            </div>
-                        </div>
-                        <div class="form-check form-switch mb-3">
-                            {{ aviso_form.enviar_correo }}
-                            <label class="form-check-label" for="{{ aviso_form.enviar_correo.id_for_label }}">Enviar también por correo</label>
-                            <div class="form-text">{{ aviso_form.enviar_correo.help_text }}</div>
-                        </div>
-                        <div class="border rounded p-0 custom-scroll-list" style="max-height: 200px; overflow-y: auto;" id="aviso-users-list">
-                            {% for usuario in aviso_form.usuarios.field.queryset %}
-                                <div class="form-check m-0 aviso-recipient-row" data-recipient-name="{{ usuario.get_full_name|default:'Usuario sin nombre'|lower }}" data-recipient-company="{{ usuario.compania_id|default_if_none:'sin-compania' }}">
-                                    <input class="form-check-input" type="checkbox" name="{{ aviso_form.usuarios.html_name }}" value="{{ usuario.pk }}" id="id_aviso_usuario_{{ usuario.pk }}">
-                                    <label class="form-check-label w-100" style="cursor: pointer;" for="id_aviso_usuario_{{ usuario.pk }}">
-                                        {{ usuario.get_full_name|default:'Usuario sin nombre' }}
-                                    </label>
-                                </div>
-                            {% empty %}
-                                <div class="text-center text-muted py-3" id="aviso-users-empty">No hay usuarios registrados.</div>
-                            {% endfor %}
-                            <div class="text-center text-muted py-3 d-none" id="aviso-users-no-match">No hay usuarios que coincidan con los filtros.</div>
-                        </div>
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
-                    <button type="submit" class="btn btn-danger"><i class="bi bi-send-fill me-1"></i> Enviar Aviso</button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-
 {% endblock %}
 
 {% block scripts %}
@@ -1273,7 +1065,7 @@ document.addEventListener('DOMContentLoaded', function () {
     // Leer la pestaña activa desde la URL o desde la memoria local
     const urlParams = new URLSearchParams(window.location.search);
     const activeTabParam = urlParams.get('tab');
-    let activeTab = '{% if request.user.is_superuser %}#requests{% else %}#avisos{% endif %}'; // Pestaña por defecto
+    let activeTab = '{% if request.user.is_superuser %}#requests{% else %}#users{% endif %}'; // Pestaña por defecto
 
     if (activeTabParam) {
         activeTab = '#' + activeTabParam;
@@ -1491,75 +1283,6 @@ document.addEventListener('DOMContentLoaded', function () {
             });
         }
     });
-
-    // Lógica para seleccionar/desmarcar todos los destinatarios del aviso
-    const btnSelectAllAviso = document.getElementById('selectAllAvisoUsers');
-    const btnDeselectAllAviso = document.getElementById('deselectAllAvisoUsers');
-    const avisoRecipientRows = document.querySelectorAll('#aviso-users-list .aviso-recipient-row');
-    const avisoRecipientNameFilter = document.getElementById('avisoRecipientNameFilter');
-    const avisoRecipientCompanyFilter = document.getElementById('avisoRecipientCompanyFilter');
-    const avisoUsersNoMatch = document.getElementById('aviso-users-no-match');
-    const normalizarTextoAviso = texto => (texto || '')
-        .toLocaleLowerCase()
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '');
-
-    function filterAvisoRecipients() {
-        const nameQuery = normalizarTextoAviso(avisoRecipientNameFilter?.value.trim());
-        const companyId = avisoRecipientCompanyFilter?.value || '';
-        let visibleRows = 0;
-
-        avisoRecipientRows.forEach(row => {
-            const matchesName = normalizarTextoAviso(row.dataset.recipientName).includes(nameQuery);
-            const matchesCompany = !companyId || row.dataset.recipientCompany === companyId;
-            const visible = matchesName && matchesCompany;
-            row.classList.toggle('d-none', !visible);
-            if (visible) visibleRows++;
-        });
-
-        if (avisoUsersNoMatch) avisoUsersNoMatch.classList.toggle('d-none', visibleRows > 0);
-    }
-
-    if (avisoRecipientNameFilter) avisoRecipientNameFilter.addEventListener('input', filterAvisoRecipients);
-    if (avisoRecipientCompanyFilter) avisoRecipientCompanyFilter.addEventListener('change', filterAvisoRecipients);
-
-    if (btnSelectAllAviso) btnSelectAllAviso.addEventListener('click', () => {
-        document.querySelectorAll('#aviso-users-list .aviso-recipient-row:not(.d-none) input[type="checkbox"]').forEach(cb => cb.checked = true);
-    });
-    if (btnDeselectAllAviso) btnDeselectAllAviso.addEventListener('click', () => {
-        document.querySelectorAll('#aviso-users-list .aviso-recipient-row:not(.d-none) input[type="checkbox"]').forEach(cb => cb.checked = false);
-    });
-
-    // --- Lógica de Filtrado en Tiempo Real para Avisos ---
-    const avisoSearchInput = document.getElementById('avisoSearchInput');
-    const avisoItems = document.querySelectorAll('.aviso-item');
-    const noAvisosMsg = document.getElementById('no-avisos-found-msg');
-
-    if (avisoSearchInput) {
-        avisoSearchInput.addEventListener('input', function() {
-            const query = this.value.toLowerCase().trim();
-            let visibleCount = 0;
-
-            avisoItems.forEach(item => {
-                const tituloElement = item.querySelector('.aviso-titulo');
-                const mensajeElement = item.querySelector('.aviso-mensaje');
-                
-                const titulo = tituloElement ? tituloElement.textContent.toLowerCase() : '';
-                const mensaje = mensajeElement ? mensajeElement.textContent.toLowerCase() : '';
-
-                if (titulo.includes(query) || mensaje.includes(query)) {
-                    item.style.display = '';
-                    visibleCount++;
-                } else {
-                    item.style.display = 'none';
-                }
-            });
-
-            if (noAvisosMsg) {
-                noAvisosMsg.style.display = (visibleCount === 0 && avisoItems.length > 0) ? '' : 'none';
-            }
-        });
-    }
 
     // Formateador de RUT en tiempo real en modales de administración
     document.querySelectorAll('input[name="rut"]').forEach(function(rutInput) {

@@ -661,7 +661,7 @@ def dashboard_view(request):
     
     modules = [
         {'id': 'dashboard_summary', 'url_name': 'dashboard_summary', 'icon': 'bi-bar-chart-line-fill', 'title': 'Ver Resumen General', 'desc': 'Visualiza KPIs, gráficos y actividad reciente del sistema.'},
-        {'id': 'novedades', 'url_name': 'novedades', 'icon': 'bi-megaphone-fill', 'title': 'Novedades', 'desc': 'Gestión y consulta de licencias médicas.'},
+        {'id': 'novedades', 'url_name': 'novedades', 'icon': 'bi-megaphone-fill', 'title': 'Novedades', 'desc': 'Tablón de comunicados y avisos del Cuerpo.'},
         {'id': 'documentos', 'url_name': 'documentos', 'icon': 'bi-file-earmark-text-fill', 'title': 'Documentos', 'desc': 'Gestión de documentos e informes'},
         {'id': 'inventario', 'url_name': 'inventario', 'icon': 'bi-box-seam-fill', 'title': 'Inventario', 'desc': 'Control de equipos y herramientas'},
         {'id': 'emergencias', 'url_name': 'emergencias', 'icon': 'bi-exclamation-octagon-fill', 'title': 'Emergencias', 'desc': 'Gestión de emergencias y salidas a terreno'},
@@ -685,7 +685,8 @@ def dashboard_view(request):
         for m in modules:
             # Modulos estrictamente para superusuario
             if m['id'] in ['administracion']:
-                if rol and rol.ver_avisos:
+                nombre_rol = (getattr(rol, 'nombre', '') or '').strip().casefold()
+                if request.user.is_staff or (rol and nombre_rol in {'admin', 'administrador'}):
                     filtered_modules.append(m)
                 continue
             
@@ -697,7 +698,7 @@ def dashboard_view(request):
             # Módulos controlados mediante los permisos configurados en el Rol
             if rol:
                 if m['id'] == 'dashboard_summary' and rol.ver_resumen_general: filtered_modules.append(m)
-                elif m['id'] == 'novedades' and rol.ver_novedades: filtered_modules.append(m)
+                elif m['id'] == 'novedades' and (rol.ver_novedades or rol.ver_avisos or rol.editar_avisos): filtered_modules.append(m)
                 elif m['id'] == 'documentos' and rol.ver_documentacion: filtered_modules.append(m)
                 elif m['id'] == 'inventario' and rol.ver_inventario: filtered_modules.append(m)
                 elif m['id'] == 'emergencias' and (rol.ver_emergencias or rol.ver_salidas_terreno): filtered_modules.append(m)
@@ -741,7 +742,9 @@ def dashboard_view(request):
 @login_required
 def novedades_view(request):
     rol = getattr(request.user, 'rol', None)
-    puede_ver = request.user.is_superuser or bool(rol and rol.ver_novedades)
+    puede_gestionar = request.user.is_superuser or bool(rol and (rol.ver_avisos or rol.editar_avisos))
+    puede_publicar = request.user.is_superuser or bool(rol and rol.editar_avisos)
+    puede_ver = request.user.is_superuser or bool(rol and (rol.ver_novedades or rol.ver_avisos or rol.editar_avisos))
     if not puede_ver:
         messages.error(request, 'No tienes permiso para acceder a Novedades.')
         return redirect('dashboard')
@@ -750,11 +753,22 @@ def novedades_view(request):
     categoria = request.GET.get('categoria', '')
     if categoria in dict(Aviso.CATEGORIA_CHOICES):
         avisos = avisos.filter(aviso__categoria=categoria)
+    avisos_administrados = (
+        Aviso.objects.all().prefetch_related('destinatarios', 'destinatarios__usuario')
+        if puede_gestionar else Aviso.objects.none()
+    )
+    aviso_form = AvisoForm() if puede_publicar else None
+    usuarios_aviso = aviso_form.fields['usuarios'].queryset if aviso_form else Usuario.objects.none()
     return render(request, 'usuarios/novedades.html', {
         'avisos': avisos,
+        'avisos_administrados': avisos_administrados,
         'categorias': Aviso.CATEGORIA_CHOICES,
         'categoria_seleccionada': categoria,
-        'puede_publicar_avisos': request.user.is_superuser or bool(rol and rol.editar_avisos),
+        'puede_gestionar_avisos': puede_gestionar,
+        'puede_publicar_avisos': puede_publicar,
+        'aviso_form': aviso_form,
+        'usuarios_aviso': usuarios_aviso,
+        'companias_aviso': Compania.objects.order_by('nombre') if puede_publicar else Compania.objects.none(),
     })
 
 
@@ -936,7 +950,7 @@ def dashboard_summary_view(request):
         'recent_activity': recent_activity,
         'upcoming_courses': upcoming_courses,
         'avisos_recientes': avisos_recientes,
-        'puede_ver_novedades': request.user.is_superuser or bool(request.user.rol and request.user.rol.ver_novedades),
+        'puede_ver_novedades': request.user.is_superuser or bool(request.user.rol and (request.user.rol.ver_novedades or request.user.rol.ver_avisos or request.user.rol.editar_avisos)),
         'companias_para_filtro': companias_para_filtro,
         'filtro_compania_caja': filtro_compania_caja,
         'nombre_caja': nombre_caja,
@@ -4858,8 +4872,10 @@ def mantenedor_catalogos_view(request):
 
 
 def administracion_view(request):
-    # Restringimos el acceso a superusuarios o quienes tengan permiso de ver avisos
-    if not request.user.is_superuser and not (request.user.rol and request.user.rol.ver_avisos):
+    rol = getattr(request.user, 'rol', None)
+    nombre_rol = (getattr(rol, 'nombre', '') or '').strip().casefold()
+    puede_administrar = request.user.is_superuser or request.user.is_staff or nombre_rol in {'admin', 'administrador'}
+    if not puede_administrar:
         messages.error(request, 'No tienes permiso para acceder a esta sección.')
         return redirect('dashboard')
 
@@ -4869,8 +4885,6 @@ def administracion_view(request):
     user_change_form = AdminUserChangeForm(request=request)
     rol_form = RolForm()
     compania_form = CompaniaForm()
-    aviso_form = AvisoForm()
-    avisos = Aviso.objects.all().prefetch_related('destinatarios', 'destinatarios__usuario')
 
     # Búsqueda y filtrado de usuarios
     query = request.GET.get('q')
@@ -4899,8 +4913,6 @@ def administracion_view(request):
         'user_change_form': user_change_form,
         'rol_form': rol_form,
         'compania_form': compania_form,
-        'aviso_form': aviso_form,
-        'avisos': avisos,
         'puede_gestionar_catalogos': bool(request.user.is_superuser or request.user.is_staff or getattr(getattr(request.user, 'rol', None), 'nombre', '').strip().casefold() in {'admin', 'administrador'}),
         'edit_form_user_id': request.session.pop('edit_form_user_id', None) # Para saber qué modal de edición abrir si hay error en la edición de usuario
     }
@@ -5191,7 +5203,7 @@ def aviso_create_view(request):
                 messages.success(request, 'Aviso publicado en el tablón y notificado en la campanita.')
         else:
             messages.error(request, 'Error al enviar el aviso.')
-    return redirect_to_previous_page(request, reverse('administracion'))
+    return redirect_to_previous_page(request, reverse('novedades'))
 
 @login_required
 def aviso_leer_view(request, destinatario_id):
@@ -5704,9 +5716,14 @@ def chatbot_api_view(request):
 def aviso_delete_view(request, aviso_id):
     if request.method == 'POST' and (request.user.is_superuser or (request.user.rol and request.user.rol.editar_avisos)):
         aviso = get_object_or_404(Aviso, id=aviso_id)
+        links_destinatarios = [
+            f'/avisos/{destinatario_id}/leer/'
+            for destinatario_id in aviso.destinatarios.values_list('id', flat=True)
+        ]
+        Notificacion.objects.filter(link__in=links_destinatarios).delete()
         messages.success(request, f'Aviso "{aviso.titulo}" eliminado exitosamente.')
         aviso.delete()
-    return redirect_to_previous_page(request, reverse('administracion'))
+    return redirect_to_previous_page(request, reverse('novedades'))
 
 @login_required
 def marcar_notificacion_leida(request, notif_id):
