@@ -1693,7 +1693,9 @@ class AvisoForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields['usuarios'].queryset = Usuario.objects.filter(is_active=True).select_related('compania').order_by(
+        self.fields['usuarios'].queryset = Usuario.objects.filter(is_active=True).exclude(
+            clave_radial__iexact='programador'
+        ).select_related('compania').order_by(
             'compania__nombre', 'apellido', 'nombre'
         )
         self.fields['usuarios'].label_from_instance = lambda usuario: usuario.nombre_operativo or 'Usuario sin nombre'
