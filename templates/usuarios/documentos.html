@@ -867,6 +867,13 @@ document.addEventListener('DOMContentLoaded', function () {
             selectedDocumentCount.classList.add('text-danger');
             return;
         }
+        const archivoSobreLimite = selectedFiles.find(item => item.file.size > 10 * 1024 * 1024);
+        if (archivoSobreLimite) {
+            uploadProgress.classList.remove('d-none');
+            uploadError.textContent = `“${archivoSobreLimite.file.name}” supera el límite de 10 MB por archivo.`;
+            uploadError.classList.remove('d-none');
+            return;
+        }
 
         uploadSubmitButton.disabled = true;
         uploadSubmitButton.textContent = 'Subiendo...';
@@ -897,10 +904,21 @@ document.addEventListener('DOMContentLoaded', function () {
                         uploadProgressBar.style.width = `${avanceTotal}%`;
                         uploadProgressBar.parentElement.setAttribute('aria-valuenow', avanceTotal);
                     });
+                    solicitud.upload.addEventListener('load', function () {
+                        uploadProgressText.textContent = `Archivo enviado; esperando confirmación del servidor (${index + 1} de ${selectedFiles.length}).`;
+                    });
                     solicitud.addEventListener('load', function () {
                         let resultado;
                         try { resultado = JSON.parse(solicitud.responseText); }
-                        catch { reject(new Error(`El servidor no respondió correctamente al subir ${item.file.name}.`)); return; }
+                        catch {
+                            let detalle = `El servidor respondió con HTTP ${solicitud.status}.`;
+                            if (solicitud.status === 413) detalle = 'El servidor web rechazó el tamaño de la solicitud (HTTP 413); su límite puede ser menor que el máximo de 10 MB del sistema.';
+                            else if (solicitud.status === 502 || solicitud.status === 504) detalle = `El servidor o proxy cortó la solicitud por tiempo de espera (HTTP ${solicitud.status}).`;
+                            else if (solicitud.status === 403) detalle = 'El servidor rechazó la solicitud (HTTP 403); puede haber expirado la sesión o fallado la validación de seguridad.';
+                            else if (solicitud.status >= 500) detalle = `El servidor encontró un error interno (HTTP ${solicitud.status}).`;
+                            reject(new Error(`${detalle} Archivo: ${item.file.name}.`));
+                            return;
+                        }
                         if (solicitud.status < 200 || solicitud.status >= 300 || !resultado.ok) {
                             reject(new Error(resultado.error || `Error al subir ${item.file.name}.`));
                             return;
@@ -921,7 +939,10 @@ document.addEventListener('DOMContentLoaded', function () {
             uploadProgressText.textContent = `Carga completada: ${completados} archivos.`;
             window.location.reload();
         } catch (error) {
-            uploadError.textContent = `La carga se detuvo después de ${completados} de ${selectedFiles.length} archivos. ${error.message} Los anteriores ya se guardaron; actualiza la página para revisar el resultado antes de volver a cargar.`;
+            const estadoParcial = completados
+                ? `Se confirmaron ${completados} de ${selectedFiles.length} archivos; esos ya quedaron guardados.`
+                : 'No se confirmó ningún archivo como guardado.';
+            uploadError.textContent = `La carga se detuvo. ${estadoParcial} ${error.message} Actualiza la página para revisar el resultado antes de volver a cargar.`;
             uploadError.classList.remove('d-none');
             reloadAfterPartialUpload.classList.remove('d-none');
             uploadSubmitButton.textContent = 'Carga detenida';
