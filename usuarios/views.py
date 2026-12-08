@@ -2029,11 +2029,17 @@ def documentos_view(request):
     ).distinct()
 
     if request.method == 'POST':
+        accion = request.POST.get('action')
+        es_carga_ajax = (
+            accion == 'subir_lote_documentos'
+            and request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+        )
         if not request.user.is_superuser and not (request.user.rol and request.user.rol.editar_documentacion):
+            if es_carga_ajax:
+                return JsonResponse({'ok': False, 'error': 'No tienes permiso para modificar documentos.'}, status=403)
             messages.error(request, 'No tienes permiso para modificar documentos.')
             return redirect_to_previous_page(request, reverse('documentos'))
             
-        accion = request.POST.get('action')
         if accion in ('cambiar_vigencia', 'mover_documento'):
             documento = get_object_or_404(documentos_accesibles, id=request.POST.get('documento_id'))
             if not pertenencia_compania(request.user, documento.compania):
@@ -2178,6 +2184,8 @@ def documentos_view(request):
                     compania = request.user.compania
                 carpeta = form.cleaned_data.get('carpeta')
                 if carpeta and carpeta.compania_id and carpeta.compania_id != getattr(compania, 'id', None):
+                    if es_carga_ajax:
+                        return JsonResponse({'ok': False, 'error': 'La carpeta y los documentos deben pertenecer a la misma compañía.'}, status=400)
                     messages.error(request, 'La carpeta y los documentos deben pertenecer a la misma compañía.')
                 else:
                     archivos = form.cleaned_data['archivos']
@@ -2208,6 +2216,8 @@ def documentos_view(request):
                         form.add_error('archivos', str(error))
 
                     if form.errors:
+                        if es_carga_ajax:
+                            return JsonResponse({'ok': False, 'error': form.errors.as_text()}, status=400)
                         messages.error(request, f'No se pudieron subir los documentos: {form.errors.as_text()}')
                     else:
                         with transaction.atomic():
@@ -2248,9 +2258,13 @@ def documentos_view(request):
                                     subido_por=request.user,
                                     es_privado=form.cleaned_data['es_privado'],
                                 )
+                        if es_carga_ajax:
+                            return JsonResponse({'ok': True, 'count': len(archivos)})
                         messages.success(request, f'Se subieron {len(archivos)} documentos correctamente, conservando las carpetas seleccionadas.')
                         return redirect_to_previous_page(request, reverse('documentos'))
             else:
+                if es_carga_ajax:
+                    return JsonResponse({'ok': False, 'error': form.errors.as_text()}, status=400)
                 messages.error(request, f'No se pudieron subir los documentos: {form.errors.as_text()}')
         else:
             form = DocumentoLoteForm(user=request.user)

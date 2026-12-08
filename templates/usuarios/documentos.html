@@ -427,6 +427,17 @@
                         <div class="form-text">Puedes combinar archivos y carpetas, hasta 1000 archivos por carga. Máximo 10 MB por archivo. Al subir una carpeta se conserva su estructura.</div>
                         <div class="small text-muted mt-1" id="selectedDocumentCount" aria-live="polite">No hay archivos seleccionados.</div>
                         <input id="relativePathsInput" name="rutas_relativas" type="hidden" value="[]">
+                        <div class="mt-3 d-none" id="documentUploadProgress" aria-live="polite">
+                            <div class="d-flex justify-content-between small mb-1">
+                                <span id="documentUploadProgressText">Preparando carga...</span>
+                                <span id="documentUploadProgressValue">0%</span>
+                            </div>
+                            <div class="progress" role="progressbar" aria-label="Progreso de carga de documentos" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                                <div class="progress-bar bg-danger" id="documentUploadProgressBar" style="width: 0%"></div>
+                            </div>
+                            <div class="small text-danger mt-2 d-none" id="documentUploadError"></div>
+                            <button type="button" class="btn btn-outline-secondary btn-sm mt-2 d-none" id="reloadAfterPartialUpload">Actualizar página</button>
+                        </div>
                     </div>
                     {% if form.compania %}
                     <div class="mb-3">
@@ -818,6 +829,13 @@ document.addEventListener('DOMContentLoaded', function () {
     const chooseFolderUpload = document.getElementById('chooseFolderUpload');
     const relativePathsInput = document.getElementById('relativePathsInput');
     const batchUploadForm = batchFilesInput?.closest('form');
+    const uploadSubmitButton = batchUploadForm?.querySelector('button[type="submit"]');
+    const uploadProgress = document.getElementById('documentUploadProgress');
+    const uploadProgressText = document.getElementById('documentUploadProgressText');
+    const uploadProgressValue = document.getElementById('documentUploadProgressValue');
+    const uploadProgressBar = document.getElementById('documentUploadProgressBar');
+    const uploadError = document.getElementById('documentUploadError');
+    const reloadAfterPartialUpload = document.getElementById('reloadAfterPartialUpload');
     if (chooseFolderUpload && folderFilesInput) {
         chooseFolderUpload.addEventListener('click', function () { folderFilesInput.click(); });
     }
@@ -831,11 +849,84 @@ document.addEventListener('DOMContentLoaded', function () {
         selectedDocumentCount.textContent = count
             ? `${count} archivo${count === 1 ? '' : 's'} seleccionado${count === 1 ? '' : 's'}.`
             : 'No hay archivos seleccionados.';
+        if (count) selectedDocumentCount.classList.remove('text-danger');
         relativePathsInput.value = JSON.stringify(selectedFiles.map(({relativePath}) => relativePath));
     }
     if (batchFilesInput) batchFilesInput.addEventListener('change', updateBatchUploadSelection);
     if (folderFilesInput) folderFilesInput.addEventListener('change', updateBatchUploadSelection);
-    if (batchUploadForm) batchUploadForm.addEventListener('submit', updateBatchUploadSelection);
+    if (reloadAfterPartialUpload) reloadAfterPartialUpload.addEventListener('click', function () { window.location.reload(); });
+    if (batchUploadForm) batchUploadForm.addEventListener('submit', async function (event) {
+        event.preventDefault();
+        updateBatchUploadSelection();
+        const selectedFiles = [
+            ...Array.from(batchFilesInput.files, file => ({file, relativePath: ''})),
+            ...Array.from(folderFilesInput.files, file => ({file, relativePath: file.webkitRelativePath || ''})),
+        ];
+        if (!selectedFiles.length) {
+            selectedDocumentCount.textContent = 'Selecciona al menos un archivo o una carpeta.';
+            selectedDocumentCount.classList.add('text-danger');
+            return;
+        }
+
+        uploadSubmitButton.disabled = true;
+        uploadSubmitButton.textContent = 'Subiendo...';
+        uploadProgress.classList.remove('d-none');
+        uploadError.classList.add('d-none');
+        let completados = 0;
+        try {
+            for (let index = 0; index < selectedFiles.length; index++) {
+                const item = selectedFiles[index];
+                const progreso = Math.round((completados / selectedFiles.length) * 100);
+                uploadProgressText.textContent = `Subiendo archivo ${index + 1} de ${selectedFiles.length}: ${item.file.name}`;
+                uploadProgressValue.textContent = `${progreso}%`;
+                uploadProgressBar.style.width = `${progreso}%`;
+                uploadProgressBar.parentElement.setAttribute('aria-valuenow', progreso);
+
+                const datos = new FormData(batchUploadForm);
+                datos.delete('archivos');
+                datos.set('rutas_relativas', JSON.stringify([item.relativePath]));
+                datos.append('archivos', item.file, item.file.name);
+                await new Promise((resolve, reject) => {
+                    const solicitud = new XMLHttpRequest();
+                    solicitud.open('POST', batchUploadForm.action || window.location.href);
+                    solicitud.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+                    solicitud.upload.addEventListener('progress', function (event) {
+                        if (!event.lengthComputable) return;
+                        const avanceTotal = Math.round(((index + (event.loaded / event.total)) / selectedFiles.length) * 100);
+                        uploadProgressValue.textContent = `${avanceTotal}%`;
+                        uploadProgressBar.style.width = `${avanceTotal}%`;
+                        uploadProgressBar.parentElement.setAttribute('aria-valuenow', avanceTotal);
+                    });
+                    solicitud.addEventListener('load', function () {
+                        let resultado;
+                        try { resultado = JSON.parse(solicitud.responseText); }
+                        catch { reject(new Error(`El servidor no respondió correctamente al subir ${item.file.name}.`)); return; }
+                        if (solicitud.status < 200 || solicitud.status >= 300 || !resultado.ok) {
+                            reject(new Error(resultado.error || `Error al subir ${item.file.name}.`));
+                            return;
+                        }
+                        resolve();
+                    });
+                    solicitud.addEventListener('error', function () { reject(new Error(`Se perdió la conexión al subir ${item.file.name}.`)); });
+                    solicitud.addEventListener('timeout', function () { reject(new Error(`La carga de ${item.file.name} demoró demasiado y se agotó el tiempo de espera.`)); });
+                    solicitud.timeout = 180000;
+                    solicitud.send(datos);
+                });
+                completados++;
+                const porcentajeCompletado = Math.round((completados / selectedFiles.length) * 100);
+                uploadProgressValue.textContent = `${porcentajeCompletado}%`;
+                uploadProgressBar.style.width = `${porcentajeCompletado}%`;
+                uploadProgressBar.parentElement.setAttribute('aria-valuenow', porcentajeCompletado);
+            }
+            uploadProgressText.textContent = `Carga completada: ${completados} archivos.`;
+            window.location.reload();
+        } catch (error) {
+            uploadError.textContent = `La carga se detuvo después de ${completados} de ${selectedFiles.length} archivos. ${error.message} Los anteriores ya se guardaron; actualiza la página para revisar el resultado antes de volver a cargar.`;
+            uploadError.classList.remove('d-none');
+            reloadAfterPartialUpload.classList.remove('d-none');
+            uploadSubmitButton.textContent = 'Carga detenida';
+        }
+    });
     {% if abrir_modal_carga %}
     const uploadDocumentModal = document.getElementById('uploadDocumentModal');
     if (uploadDocumentModal && window.bootstrap) {
