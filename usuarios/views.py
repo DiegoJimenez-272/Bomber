@@ -33,7 +33,7 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
 import openpyxl
 from reportlab.lib.units import inch
-from .forms import RegistroForm, LoginForm, ProyectoForm, ArchivoProyectoForm, DocumentoForm, CarpetaForm, SalidaTerrenoForm, EmergenciaForm, PerfilForm, PasswordChangeForm, CapacitacionForm, ReunionForm, MantenimientoForm, ArchivoMantenimientoForm, InventarioForm, DevolucionInventarioForm, CajaChicaForm, AdminUserCreationForm, AdminUserChangeForm, RolForm, CompaniaForm, InventarioEditForm, InventarioGroupEditForm, AvisoForm, ReporteErrorForm, PasswordResetRequestForm, PasswordResetVerifyForm, PasswordResetNewPasswordForm, VehiculoForm, VehiculoHojaVidaForm, VehiculoDocumentacionForm, RondaVehiculoForm, LicenciaMedicaForm, LicenciaVoluntarioForm, EstadoVoluntarioForm, CargoVoluntarioForm
+from .forms import RegistroForm, LoginForm, ProyectoForm, ArchivoProyectoForm, DocumentoForm, DocumentoLoteForm, CarpetaForm, SalidaTerrenoForm, EmergenciaForm, PerfilForm, PasswordChangeForm, CapacitacionForm, ReunionForm, MantenimientoForm, ArchivoMantenimientoForm, InventarioForm, DevolucionInventarioForm, CajaChicaForm, AdminUserCreationForm, AdminUserChangeForm, RolForm, CompaniaForm, InventarioEditForm, InventarioGroupEditForm, AvisoForm, ReporteErrorForm, PasswordResetRequestForm, PasswordResetVerifyForm, PasswordResetNewPasswordForm, VehiculoForm, VehiculoHojaVidaForm, VehiculoDocumentacionForm, RondaVehiculoForm, LicenciaMedicaForm, LicenciaVoluntarioForm, EstadoVoluntarioForm, CargoVoluntarioForm
 from .models import CatalogoAdministrable, CatalogoAuditoria, EspecialidadVoluntario, FacilitadorCapacitacion, EstadoVoluntario, CargoVoluntario, Rol, Compania, Proyecto, ArchivoProyecto, Documento, Carpeta, SalidaTerreno, SalidaTerrenoUnidad, Emergencia, EmergenciaUnidad, RegistroOperativo, Usuario, Capacitacion, CursoMalla, Mantenimiento, ArchivoMantenimiento, Inventario, DevolucionInventario, DevolucionInventarioFoto, CajaChica, CuotaVoluntario, Notificacion, Aviso, AvisoDestinatario, ReporteError, PasswordResetCode, RegistroPendiente, Vehiculo, RondaVehiculo, LicenciaMedica
 from .decorators import admin_required, permiso_requerido, pertenencia_compania
 from .inventory_permissions import (
@@ -2004,6 +2004,7 @@ def documentos_view(request):
         messages.error(request, 'No tienes permiso para acceder a Documentos.')
         return redirect('dashboard')
 
+    form = DocumentoLoteForm(user=request.user)
     carpetas_accesibles = Carpeta.objects.filter(es_de_inspector=False)
     if not request.user.is_superuser:
         if request.user.compania:
@@ -2169,23 +2170,37 @@ def documentos_view(request):
                 return redirect_to_previous_page(request, reverse('documentos'))
             else:
                 messages.error(request, f'Error al crear la carpeta: {carpeta_form.errors.as_text()}')
-        else:
-            form = DocumentoForm(request.POST, request.FILES, user=request.user)
+        elif accion == 'subir_lote_documentos':
+            form = DocumentoLoteForm(request.POST, request.FILES, user=request.user)
             if form.is_valid():
-                documento = form.save(commit=False)
-                documento.subido_por = request.user
-                
-                if not request.user.is_superuser and request.user.compania:
-                    documento.compania = request.user.compania
-                    
-                documento.save()
-                form.save_m2m()
-                messages.success(request, f'Documento "{documento.nombre}" subido exitosamente.')
-                return redirect_to_previous_page(request, reverse('documentos'))
+                compania = form.cleaned_data.get('compania')
+                if not request.user.is_superuser:
+                    compania = request.user.compania
+                carpeta = form.cleaned_data.get('carpeta')
+                if carpeta and carpeta.compania_id and carpeta.compania_id != getattr(compania, 'id', None):
+                    messages.error(request, 'La carpeta y los documentos deben pertenecer a la misma compañía.')
+                else:
+                    archivos = form.cleaned_data['archivos']
+                    with transaction.atomic():
+                        for archivo in archivos:
+                            Documento.objects.create(
+                                nombre=archivo.name[:200],
+                                descripcion=form.cleaned_data['descripcion'],
+                                archivo=archivo,
+                                tipo=form.cleaned_data['tipo'],
+                                carpeta=carpeta,
+                                compania=compania,
+                                subido_por=request.user,
+                                es_privado=form.cleaned_data['es_privado'],
+                            )
+                    messages.success(request, f'Se subieron {len(archivos)} documentos correctamente.')
+                    return redirect_to_previous_page(request, reverse('documentos'))
             else:
-                messages.error(request, f'Error al subir el documento: {form.errors.as_text()}')
+                messages.error(request, f'No se pudieron subir los documentos: {form.errors.as_text()}')
+        else:
+            form = DocumentoLoteForm(user=request.user)
     else:
-        form = DocumentoForm(user=request.user)
+        form = DocumentoLoteForm(user=request.user)
     
     carpeta_form = CarpetaForm(user=request.user)
     carpeta_form.fields['padre'].queryset = carpetas_accesibles
@@ -2307,7 +2322,8 @@ def documentos_view(request):
         'ruta_carpetas': ruta_carpetas,
         'carpetas_destino': carpetas_destino,
         'usuarios_con_docs': usuarios_con_docs,
-        'tipos_documento': Documento.TIPO_DOCUMENTO_CHOICES
+        'tipos_documento': Documento.TIPO_DOCUMENTO_CHOICES,
+        'abrir_modal_carga': request.method == 'POST' and request.POST.get('action') == 'subir_lote_documentos',
     }
     return render(request, 'usuarios/documentos.html', context)
 

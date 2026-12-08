@@ -487,15 +487,25 @@ class MultipleFileInput(forms.ClearableFileInput):
     allow_multiple_selected = True
 
 class MultipleFileField(forms.FileField):
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, max_files=None, **kwargs):
+        self.max_files = max_files
         kwargs.setdefault("widget", MultipleFileInput())
         super().__init__(*args, **kwargs)
 
     def clean(self, data, initial=None):
         single_file_clean = super().clean
         if isinstance(data, (list, tuple)):
+            if self.required and not data:
+                raise ValidationError(self.error_messages['required'], code='required')
+            if self.max_files is not None and len(data) > self.max_files:
+                raise ValidationError(
+                    f'Selecciona como máximo {self.max_files} archivos por carga.',
+                    code='max_files',
+                )
             result = [single_file_clean(d, initial) for d in data]
         else:
+            if self.required and data is None:
+                raise ValidationError(self.error_messages['required'], code='required')
             result = [single_file_clean(data, initial)]
         return result
 
@@ -632,6 +642,66 @@ class DocumentoForm(forms.ModelForm):
         
         self.fields['carpeta'].empty_label = "Sin Carpeta (Raíz)"
         self.fields['carpeta'].required = False
+
+
+class DocumentoLoteForm(forms.Form):
+    archivos = MultipleFileField(
+        label='Archivos',
+        max_files=1000,
+        validators=[validar_extension_archivo],
+        widget=MultipleFileInput(attrs={
+            'class': 'form-control',
+            'accept': ','.join(extension for extension in (
+                '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
+                '.png', '.jpg', '.jpeg', '.txt', '.csv', '.zip', '.rar',
+            )),
+        }),
+    )
+    descripcion = forms.CharField(
+        required=False,
+        widget=forms.Textarea(attrs={'class': 'form-control', 'rows': 2, 'placeholder': 'Descripción compartida (opcional)'}),
+    )
+    tipo = forms.ChoiceField(
+        choices=Documento.TIPO_DOCUMENTO_CHOICES,
+        widget=forms.Select(attrs={'class': 'form-select'}),
+    )
+    carpeta = forms.ModelChoiceField(
+        queryset=Carpeta.objects.none(),
+        required=False,
+        empty_label='Sin Carpeta (Raíz)',
+        widget=forms.Select(attrs={'class': 'form-select'}),
+    )
+    compania = forms.ModelChoiceField(
+        queryset=Compania.objects.none(),
+        required=False,
+        empty_label='General (Visible por todos)',
+        widget=forms.Select(attrs={'class': 'form-select'}),
+    )
+    es_privado = forms.BooleanField(
+        required=False,
+        widget=forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+    )
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.user = user
+        carpetas = Carpeta.objects.filter(es_de_inspector=False)
+        if user and not user.is_superuser:
+            if user.compania_id:
+                carpetas = carpetas.filter(
+                    models.Q(compania_id=user.compania_id) | models.Q(compania__isnull=True)
+                )
+            else:
+                carpetas = carpetas.filter(compania__isnull=True)
+            carpetas = carpetas.filter(
+                models.Q(es_privado=False) | models.Q(creado_por=user)
+            )
+            self.fields.pop('compania')
+        else:
+            self.fields['compania'].queryset = Compania.objects.all()
+        self.fields['carpeta'].queryset = carpetas.distinct()
+        self.fields['carpeta'].label_from_instance = etiqueta_ruta_carpeta
+
 class PerfilForm(forms.ModelForm):
     foto_perfil = forms.ImageField(
         label="Cambiar foto de perfil",

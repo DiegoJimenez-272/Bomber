@@ -390,33 +390,36 @@
     <div class="modal-dialog">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title" id="uploadDocumentModalLabel">Subir Nuevo Documento</h5>
+                <h5 class="modal-title" id="uploadDocumentModalLabel">Subir documentos</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <form method="post" enctype="multipart/form-data">
                 {% csrf_token %}
+                <input type="hidden" name="action" value="subir_lote_documentos">
                 <div class="modal-body">
-                    <div class="mb-3">
-                        <label for="{{ form.nombre.id_for_label }}" class="form-label">Nombre del Documento</label>
-                        {{ form.nombre }}
-                    </div>
                     <div class="mb-3">
                         <label for="{{ form.descripcion.id_for_label }}" class="form-label">Descripción (Opcional)</label>
                         {{ form.descripcion }}
+                        {{ form.descripcion.errors }}
                     </div>
                     <div class="row mb-3">
                         <div class="col-md-6">
                             <label for="{{ form.tipo.id_for_label }}" class="form-label">Clasificación</label>
                             {{ form.tipo }}
+                            {{ form.tipo.errors }}
                         </div>
                         <div class="col-md-6">
                             <label for="{{ form.carpeta.id_for_label }}" class="form-label">Carpeta</label>
                             {{ form.carpeta }}
+                            {{ form.carpeta.errors }}
                         </div>
                     </div>
                     <div class="mb-3">
-                        <label for="{{ form.archivo.id_for_label }}" class="form-label">Archivo</label>
-                        {{ form.archivo }}
+                        <label for="{{ form.archivos.id_for_label }}" class="form-label">Archivos</label>
+                        {{ form.archivos }}
+                        {% if form.archivos.errors %}<div class="invalid-feedback d-block">{{ form.archivos.errors }}</div>{% endif %}
+                        <div class="form-text">Puedes seleccionar hasta 1000 archivos por carga. Máximo 10 MB por archivo. Se conservará el nombre original de cada uno.</div>
+                        <div class="small text-muted mt-1" id="selectedDocumentCount" aria-live="polite">No hay archivos seleccionados.</div>
                     </div>
                     {% if form.compania %}
                     <div class="mb-3">
@@ -426,6 +429,7 @@
                     {% endif %}
                     <div class="mb-3 form-check">
                         {{ form.es_privado }}
+                        {{ form.es_privado.errors }}
                         <label class="form-check-label" for="{{ form.es_privado.id_for_label }}">
                             Hacer Privado (solo tú podrás verlo)
                         </label>
@@ -800,6 +804,23 @@ document.addEventListener('DOMContentLoaded', function () {
     if (docSearchInput) docSearchInput.addEventListener('input', filterDocs);
     if (docTypeFilter) docTypeFilter.addEventListener('change', filterDocs);
     if (docUserFilter) docUserFilter.addEventListener('change', filterDocs);
+
+    const batchFilesInput = document.getElementById('{{ form.archivos.id_for_label }}');
+    const selectedDocumentCount = document.getElementById('selectedDocumentCount');
+    if (batchFilesInput && selectedDocumentCount) {
+        batchFilesInput.addEventListener('change', function () {
+            const count = batchFilesInput.files.length;
+            selectedDocumentCount.textContent = count
+                ? `${count} archivo${count === 1 ? '' : 's'} seleccionado${count === 1 ? '' : 's'}.`
+                : 'No hay archivos seleccionados.';
+        });
+    }
+    {% if abrir_modal_carga %}
+    const uploadDocumentModal = document.getElementById('uploadDocumentModal');
+    if (uploadDocumentModal && window.bootstrap) {
+        bootstrap.Modal.getOrCreateInstance(uploadDocumentModal).show();
+    }
+    {% endif %}
 
 });
 </script>
