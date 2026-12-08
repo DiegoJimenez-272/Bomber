@@ -393,7 +393,7 @@
                 <h5 class="modal-title" id="uploadDocumentModalLabel">Subir documentos</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
-            <form method="post" enctype="multipart/form-data">
+            <form method="post" enctype="multipart/form-data" novalidate>
                 {% csrf_token %}
                 <input type="hidden" name="action" value="subir_lote_documentos">
                 <div class="modal-body">
