@@ -829,6 +829,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const chooseFolderUpload = document.getElementById('chooseFolderUpload');
     const relativePathsInput = document.getElementById('relativePathsInput');
     const batchUploadForm = batchFilesInput?.closest('form');
+    const batchUploadUrl = batchUploadForm?.getAttribute('action') || window.location.href;
     const uploadSubmitButton = batchUploadForm?.querySelector('button[type="submit"]');
     const uploadProgress = document.getElementById('documentUploadProgress');
     const uploadProgressText = document.getElementById('documentUploadProgressText');
@@ -895,7 +896,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 datos.append('archivos', item.file, item.file.name);
                 await new Promise((resolve, reject) => {
                     const solicitud = new XMLHttpRequest();
-                    solicitud.open('POST', batchUploadForm.action || window.location.href);
+                    solicitud.open('POST', batchUploadUrl);
                     solicitud.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
                     solicitud.upload.addEventListener('progress', function (event) {
                         if (!event.lengthComputable) return;
@@ -906,6 +907,10 @@ document.addEventListener('DOMContentLoaded', function () {
                     });
                     solicitud.upload.addEventListener('load', function () {
                         uploadProgressText.textContent = `Archivo enviado; esperando confirmación del servidor (${index + 1} de ${selectedFiles.length}).`;
+                        const enviado = Math.round(((index + 1) / selectedFiles.length) * 100);
+                        uploadProgressValue.textContent = `${enviado}%`;
+                        uploadProgressBar.style.width = `${enviado}%`;
+                        uploadProgressBar.parentElement.setAttribute('aria-valuenow', enviado);
                     });
                     solicitud.addEventListener('load', function () {
                         let resultado;
