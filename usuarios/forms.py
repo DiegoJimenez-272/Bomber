@@ -647,6 +647,7 @@ class DocumentoForm(forms.ModelForm):
 class DocumentoLoteForm(forms.Form):
     archivos = MultipleFileField(
         label='Archivos',
+        required=False,
         max_files=1000,
         validators=[validar_extension_archivo],
         widget=MultipleFileInput(attrs={
@@ -681,6 +682,12 @@ class DocumentoLoteForm(forms.Form):
         required=False,
         widget=forms.CheckboxInput(attrs={'class': 'form-check-input'}),
     )
+
+    def clean_archivos(self):
+        archivos = self.cleaned_data.get('archivos') or []
+        if not archivos:
+            raise ValidationError('Selecciona al menos un archivo o una carpeta.')
+        return archivos
 
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
