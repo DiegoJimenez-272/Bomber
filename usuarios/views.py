@@ -2181,20 +2181,75 @@ def documentos_view(request):
                     messages.error(request, 'La carpeta y los documentos deben pertenecer a la misma compañía.')
                 else:
                     archivos = form.cleaned_data['archivos']
-                    with transaction.atomic():
-                        for archivo in archivos:
-                            Documento.objects.create(
-                                nombre=archivo.name[:200],
-                                descripcion=form.cleaned_data['descripcion'],
-                                archivo=archivo,
-                                tipo=form.cleaned_data['tipo'],
-                                carpeta=carpeta,
-                                compania=compania,
-                                subido_por=request.user,
-                                es_privado=form.cleaned_data['es_privado'],
-                            )
-                    messages.success(request, f'Se subieron {len(archivos)} documentos correctamente.')
-                    return redirect_to_previous_page(request, reverse('documentos'))
+                    try:
+                        rutas_relativas = json.loads(request.POST.get('rutas_relativas', '[]'))
+                        if not isinstance(rutas_relativas, list) or len(rutas_relativas) != len(archivos):
+                            raise ValueError('No se pudo leer la estructura de archivos seleccionada. Vuelve a elegir los archivos o la carpeta.')
+
+                        archivos_preparados = []
+                        for archivo, ruta in zip(archivos, rutas_relativas):
+                            if not isinstance(ruta, str):
+                                raise ValueError('La ruta de una carpeta seleccionada no es válida.')
+                            if ruta:
+                                ruta = ruta.replace('\\', '/')
+                                partes = ruta.split('/')
+                                if ruta.startswith('/') or any(parte in ('', '.', '..') or ':' in parte or any(ord(caracter) < 32 for caracter in parte) for parte in partes):
+                                    raise ValueError('La carpeta contiene una ruta no válida.')
+                                carpetas_relativas, nombre_archivo = partes[:-1], partes[-1]
+                                if any(len(nombre) > 100 for nombre in carpetas_relativas):
+                                    raise ValueError('El nombre de una subcarpeta supera el máximo de 100 caracteres.')
+                            else:
+                                nombre_archivo = archivo.name.replace('\\', '/').rsplit('/', 1)[-1]
+                                carpetas_relativas = []
+                            if not nombre_archivo or len(nombre_archivo) > 200:
+                                raise ValueError('El nombre de uno de los archivos está vacío o supera los 200 caracteres.')
+                            archivos_preparados.append((archivo, carpetas_relativas, nombre_archivo))
+                    except (json.JSONDecodeError, ValueError) as error:
+                        form.add_error('archivos', str(error))
+
+                    if form.errors:
+                        messages.error(request, f'No se pudieron subir los documentos: {form.errors.as_text()}')
+                    else:
+                        with transaction.atomic():
+                            carpetas_creadas = {}
+                            for archivo, carpetas_relativas, nombre_archivo in archivos_preparados:
+                                carpeta_destino = carpeta
+                                for nombre_carpeta in carpetas_relativas:
+                                    cache_key = (carpeta_destino.pk if carpeta_destino else None, nombre_carpeta)
+                                    if cache_key in carpetas_creadas:
+                                        carpeta_destino = carpetas_creadas[cache_key]
+                                        continue
+
+                                    filtros_carpeta = {
+                                        'nombre': nombre_carpeta,
+                                        'padre': carpeta_destino,
+                                        'compania': compania,
+                                        'es_privado': form.cleaned_data['es_privado'],
+                                        'es_de_inspector': False,
+                                    }
+                                    consulta_carpeta = Carpeta.objects.filter(**filtros_carpeta)
+                                    if form.cleaned_data['es_privado']:
+                                        consulta_carpeta = consulta_carpeta.filter(creado_por=request.user)
+                                    carpeta_destino = consulta_carpeta.order_by('id').first()
+                                    if carpeta_destino is None:
+                                        carpeta_destino = Carpeta.objects.create(
+                                            **filtros_carpeta,
+                                            creado_por=request.user,
+                                        )
+                                    carpetas_creadas[cache_key] = carpeta_destino
+
+                                Documento.objects.create(
+                                    nombre=nombre_archivo,
+                                    descripcion=form.cleaned_data['descripcion'],
+                                    archivo=archivo,
+                                    tipo=form.cleaned_data['tipo'],
+                                    carpeta=carpeta_destino,
+                                    compania=compania,
+                                    subido_por=request.user,
+                                    es_privado=form.cleaned_data['es_privado'],
+                                )
+                        messages.success(request, f'Se subieron {len(archivos)} documentos correctamente, conservando las carpetas seleccionadas.')
+                        return redirect_to_previous_page(request, reverse('documentos'))
             else:
                 messages.error(request, f'No se pudieron subir los documentos: {form.errors.as_text()}')
         else:

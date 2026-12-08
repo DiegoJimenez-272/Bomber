@@ -415,11 +415,18 @@
                         </div>
                     </div>
                     <div class="mb-3">
-                        <label for="{{ form.archivos.id_for_label }}" class="form-label">Archivos</label>
+                        <label for="{{ form.archivos.id_for_label }}" class="form-label">Archivos y carpetas</label>
                         {{ form.archivos }}
                         {% if form.archivos.errors %}<div class="invalid-feedback d-block">{{ form.archivos.errors }}</div>{% endif %}
-                        <div class="form-text">Puedes seleccionar hasta 1000 archivos por carga. Máximo 10 MB por archivo. Se conservará el nombre original de cada uno.</div>
+                        <div class="mt-2">
+                            <input class="d-none" id="folderUploadInput" name="archivos" type="file" multiple webkitdirectory directory accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.png,.jpg,.jpeg,.txt,.csv,.zip,.rar">
+                            <button type="button" class="btn btn-outline-danger btn-sm" id="chooseFolderUpload">
+                                <i class="bi bi-folder-plus me-1"></i>Seleccionar carpeta
+                            </button>
+                        </div>
+                        <div class="form-text">Puedes combinar archivos y carpetas, hasta 1000 archivos por carga. Máximo 10 MB por archivo. Al subir una carpeta se conserva su estructura.</div>
                         <div class="small text-muted mt-1" id="selectedDocumentCount" aria-live="polite">No hay archivos seleccionados.</div>
+                        <input id="relativePathsInput" name="rutas_relativas" type="hidden" value="[]">
                     </div>
                     {% if form.compania %}
                     <div class="mb-3">
@@ -806,15 +813,29 @@ document.addEventListener('DOMContentLoaded', function () {
     if (docUserFilter) docUserFilter.addEventListener('change', filterDocs);
 
     const batchFilesInput = document.getElementById('{{ form.archivos.id_for_label }}');
+    const folderFilesInput = document.getElementById('folderUploadInput');
     const selectedDocumentCount = document.getElementById('selectedDocumentCount');
-    if (batchFilesInput && selectedDocumentCount) {
-        batchFilesInput.addEventListener('change', function () {
-            const count = batchFilesInput.files.length;
-            selectedDocumentCount.textContent = count
-                ? `${count} archivo${count === 1 ? '' : 's'} seleccionado${count === 1 ? '' : 's'}.`
-                : 'No hay archivos seleccionados.';
-        });
+    const chooseFolderUpload = document.getElementById('chooseFolderUpload');
+    const relativePathsInput = document.getElementById('relativePathsInput');
+    const batchUploadForm = batchFilesInput?.closest('form');
+    if (chooseFolderUpload && folderFilesInput) {
+        chooseFolderUpload.addEventListener('click', function () { folderFilesInput.click(); });
     }
+    function updateBatchUploadSelection() {
+        if (!batchFilesInput || !folderFilesInput || !selectedDocumentCount || !relativePathsInput) return;
+        const selectedFiles = [
+            ...Array.from(batchFilesInput.files, file => ({file, relativePath: ''})),
+            ...Array.from(folderFilesInput.files, file => ({file, relativePath: file.webkitRelativePath || ''})),
+        ];
+        const count = selectedFiles.length;
+        selectedDocumentCount.textContent = count
+            ? `${count} archivo${count === 1 ? '' : 's'} seleccionado${count === 1 ? '' : 's'}.`
+            : 'No hay archivos seleccionados.';
+        relativePathsInput.value = JSON.stringify(selectedFiles.map(({relativePath}) => relativePath));
+    }
+    if (batchFilesInput) batchFilesInput.addEventListener('change', updateBatchUploadSelection);
+    if (folderFilesInput) folderFilesInput.addEventListener('change', updateBatchUploadSelection);
+    if (batchUploadForm) batchUploadForm.addEventListener('submit', updateBatchUploadSelection);
     {% if abrir_modal_carga %}
     const uploadDocumentModal = document.getElementById('uploadDocumentModal');
     if (uploadDocumentModal && window.bootstrap) {
