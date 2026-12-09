@@ -424,7 +424,7 @@
                                 <i class="bi bi-folder-plus me-1"></i>Seleccionar carpeta
                             </button>
                         </div>
-                        <div class="form-text">Puedes combinar archivos y carpetas, hasta 1000 archivos por carga. Máximo 10 MB por archivo. Al subir una carpeta se conserva su estructura.</div>
+                        <div class="form-text">Puedes combinar archivos y carpetas, hasta 100 archivos por carga. Máximo 10 MB por archivo. Al subir una carpeta se conserva su estructura.</div>
                         <div class="small text-muted mt-1" id="selectedDocumentCount" aria-live="polite">No hay archivos seleccionados.</div>
                         <input id="relativePathsInput" name="rutas_relativas" type="hidden" value="[]">
                         <div class="mt-3 d-none" id="documentUploadProgress" aria-live="polite">
@@ -868,6 +868,12 @@ document.addEventListener('DOMContentLoaded', function () {
             selectedDocumentCount.classList.add('text-danger');
             return;
         }
+        if (selectedFiles.length > 100) {
+            uploadProgress.classList.remove('d-none');
+            uploadError.textContent = 'Puedes subir como máximo 100 archivos por carga.';
+            uploadError.classList.remove('d-none');
+            return;
+        }
         const archivoSobreLimite = selectedFiles.find(item => item.file.size > 10 * 1024 * 1024);
         if (archivoSobreLimite) {
             uploadProgress.classList.remove('d-none');
@@ -881,7 +887,7 @@ document.addEventListener('DOMContentLoaded', function () {
         uploadProgress.classList.remove('d-none');
         uploadError.classList.add('d-none');
         let completados = 0;
-        const limiteArchivosPaquete = 10;
+        const limiteArchivosPaquete = 100;
         const limiteBytesPaquete = 20 * 1024 * 1024;
         const pesoArchivo = item => Math.max(item.file.size, 1);
         const pesoTotal = selectedFiles.reduce((total, item) => total + pesoArchivo(item), 0);

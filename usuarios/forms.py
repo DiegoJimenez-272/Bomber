@@ -647,7 +647,7 @@ class DocumentoForm(forms.ModelForm):
 class DocumentoLoteForm(forms.Form):
     archivos = MultipleFileField(
         label='Archivos',
-        max_files=1000,
+        max_files=100,
         validators=[validar_extension_archivo],
         widget=MultipleFileInput(attrs={
             'class': 'form-control',

@@ -143,7 +143,7 @@ STATIC_ROOT = '/var/www/bombersystem/static/'
 
 MEDIA_URL = '/media/'
 MEDIA_ROOT = MEDIA_DIR
-DATA_UPLOAD_MAX_NUMBER_FILES = 1000
+DATA_UPLOAD_MAX_NUMBER_FILES = 100
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
