@@ -881,33 +881,52 @@ document.addEventListener('DOMContentLoaded', function () {
         uploadProgress.classList.remove('d-none');
         uploadError.classList.add('d-none');
         let completados = 0;
+        const limiteArchivosPaquete = 10;
+        const limiteBytesPaquete = 20 * 1024 * 1024;
+        const pesoArchivo = item => Math.max(item.file.size, 1);
+        const pesoTotal = selectedFiles.reduce((total, item) => total + pesoArchivo(item), 0);
+        const paquetes = [];
+        let paqueteActual = [];
+        let pesoPaqueteActual = 0;
+        selectedFiles.forEach(item => {
+            const peso = pesoArchivo(item);
+            if (paqueteActual.length && (paqueteActual.length >= limiteArchivosPaquete || pesoPaqueteActual + peso > limiteBytesPaquete)) {
+                paquetes.push(paqueteActual);
+                paqueteActual = [];
+                pesoPaqueteActual = 0;
+            }
+            paqueteActual.push(item);
+            pesoPaqueteActual += peso;
+        });
+        if (paqueteActual.length) paquetes.push(paqueteActual);
         try {
-            for (let index = 0; index < selectedFiles.length; index++) {
-                const item = selectedFiles[index];
-                const progreso = Math.round((completados / selectedFiles.length) * 100);
-                uploadProgressText.textContent = `Subiendo archivo ${index + 1} de ${selectedFiles.length}: ${item.file.name}`;
-                uploadProgressValue.textContent = `${progreso}%`;
-                uploadProgressBar.style.width = `${progreso}%`;
-                uploadProgressBar.parentElement.setAttribute('aria-valuenow', progreso);
+            let bytesCompletados = 0;
+            for (let indicePaquete = 0; indicePaquete < paquetes.length; indicePaquete++) {
+                const paquete = paquetes[indicePaquete];
+                const pesoPaquete = paquete.reduce((total, item) => total + pesoArchivo(item), 0);
+                const nombresPaquete = paquete.slice(0, 2).map(item => item.file.name).join(', ');
+                const rangoInicio = completados + 1;
+                const rangoFin = completados + paquete.length;
+                uploadProgressText.textContent = `Subiendo paquete ${indicePaquete + 1} de ${paquetes.length} (archivos ${rangoInicio}–${rangoFin} de ${selectedFiles.length}): ${nombresPaquete}${paquete.length > 2 ? ', …' : ''}`;
 
                 const datos = new FormData(batchUploadForm);
                 datos.delete('archivos');
-                datos.set('rutas_relativas', JSON.stringify([item.relativePath]));
-                datos.append('archivos', item.file, item.file.name);
+                datos.set('rutas_relativas', JSON.stringify(paquete.map(item => item.relativePath)));
+                paquete.forEach(item => datos.append('archivos', item.file, item.file.name));
                 await new Promise((resolve, reject) => {
                     const solicitud = new XMLHttpRequest();
                     solicitud.open('POST', batchUploadUrl);
                     solicitud.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
                     solicitud.upload.addEventListener('progress', function (event) {
                         if (!event.lengthComputable) return;
-                        const avanceTotal = Math.round(((index + (event.loaded / event.total)) / selectedFiles.length) * 100);
+                        const avanceTotal = Math.round(((bytesCompletados + (pesoPaquete * event.loaded / event.total)) / pesoTotal) * 100);
                         uploadProgressValue.textContent = `${avanceTotal}%`;
                         uploadProgressBar.style.width = `${avanceTotal}%`;
                         uploadProgressBar.parentElement.setAttribute('aria-valuenow', avanceTotal);
                     });
                     solicitud.upload.addEventListener('load', function () {
-                        uploadProgressText.textContent = `Archivo enviado; esperando confirmación del servidor (${index + 1} de ${selectedFiles.length}).`;
-                        const enviado = Math.round(((index + 1) / selectedFiles.length) * 100);
+                        uploadProgressText.textContent = `Paquete enviado; esperando confirmación del servidor (${indicePaquete + 1} de ${paquetes.length}).`;
+                        const enviado = Math.round(((bytesCompletados + pesoPaquete) / pesoTotal) * 100);
                         uploadProgressValue.textContent = `${enviado}%`;
                         uploadProgressBar.style.width = `${enviado}%`;
                         uploadProgressBar.parentElement.setAttribute('aria-valuenow', enviado);
@@ -921,21 +940,22 @@ document.addEventListener('DOMContentLoaded', function () {
                             else if (solicitud.status === 502 || solicitud.status === 504) detalle = `El servidor o proxy cortó la solicitud por tiempo de espera (HTTP ${solicitud.status}).`;
                             else if (solicitud.status === 403) detalle = 'El servidor rechazó la solicitud (HTTP 403); puede haber expirado la sesión o fallado la validación de seguridad.';
                             else if (solicitud.status >= 500) detalle = `El servidor encontró un error interno (HTTP ${solicitud.status}).`;
-                            reject(new Error(`${detalle} Archivo: ${item.file.name}.`));
+                            reject(new Error(`${detalle} Archivos del paquete: ${nombresPaquete}.`));
                             return;
                         }
                         if (solicitud.status < 200 || solicitud.status >= 300 || !resultado.ok) {
-                            reject(new Error(resultado.error || `Error al subir ${item.file.name}.`));
+                            reject(new Error(resultado.error || `Error al subir el paquete ${indicePaquete + 1}.`));
                             return;
                         }
                         resolve();
                     });
-                    solicitud.addEventListener('error', function () { reject(new Error(`Se perdió la conexión al subir ${item.file.name}.`)); });
-                    solicitud.addEventListener('timeout', function () { reject(new Error(`La carga de ${item.file.name} demoró demasiado y se agotó el tiempo de espera.`)); });
+                    solicitud.addEventListener('error', function () { reject(new Error(`Se perdió la conexión al subir el paquete ${indicePaquete + 1}.`)); });
+                    solicitud.addEventListener('timeout', function () { reject(new Error(`El paquete ${indicePaquete + 1} demoró demasiado y se agotó el tiempo de espera.`)); });
                     solicitud.timeout = 180000;
                     solicitud.send(datos);
                 });
-                completados++;
+                completados += paquete.length;
+                bytesCompletados += pesoPaquete;
                 const porcentajeCompletado = Math.round((completados / selectedFiles.length) * 100);
                 uploadProgressValue.textContent = `${porcentajeCompletado}%`;
                 uploadProgressBar.style.width = `${porcentajeCompletado}%`;
