@@ -1441,6 +1441,9 @@ def exportar_estadisticas_operativas_excel(request):
     resumen.title = 'Resumen anual'
     resumen.append(['Indicador', 'Resultado'])
     resumen.append(['Año', anio])
+    compania_nombre = Compania.objects.filter(pk=compania_id).values_list('nombre', flat=True).first() if compania_id else 'Todas las compañías'
+    resumen.append(['Compañía', compania_nombre])
+    resumen.append(['Generado', timezone.localtime().strftime('%d/%m/%Y %H:%M')])
     dispatches = EmergenciaUnidad.objects.filter(emergencia__in=emergencias)
     if compania_id:
         dispatches = dispatches.filter(unidad__compania_id=compania_id)
@@ -1481,13 +1484,29 @@ def exportar_estadisticas_operativas_excel(request):
         for fila in filas:
             hoja.append(list(fila))
         hoja.freeze_panes = 'A2'
-        hoja.auto_filter.ref = hoja.dimensions
+        hoja.sheet_view.showGridLines = False
+        if hoja.max_row > 1:
+            hoja.auto_filter.ref = hoja.dimensions
         for columna in hoja.columns:
-            ancho = min(48, max(12, max(len(str(celda.value or '')) for celda in columna) + 2))
+            ancho = min(48, max(12, max(len(str(celda.value or '')) for celda in list(columna)[:250]) + 2))
             hoja.column_dimensions[columna[0].column_letter].width = ancho
+        hoja.row_dimensions[1].height = 30
         for celda in hoja[1]:
             celda.font = openpyxl.styles.Font(bold=True, color='FFFFFF')
             celda.fill = openpyxl.styles.PatternFill('solid', fgColor='DC3545')
+            celda.alignment = openpyxl.styles.Alignment(vertical='center', wrap_text=True)
+        for fila in hoja.iter_rows(min_row=2):
+            for celda in fila:
+                celda.alignment = openpyxl.styles.Alignment(vertical='top', wrap_text=True)
+                if isinstance(celda.value, (int, float)):
+                    celda.number_format = '#,##0.##;[Red]-#,##0.##;–'
+        for indice in range(3, hoja.max_row + 1, 2):
+            for celda in hoja[indice]:
+                celda.fill = openpyxl.styles.PatternFill('solid', fgColor='F4F6F8')
+        hoja.sheet_properties.pageSetUpPr.fitToPage = True
+        hoja.page_setup.fitToWidth = 1
+        hoja.page_setup.fitToHeight = 0
+        hoja.page_setup.orientation = 'landscape'
         return hoja
 
     totales_emergencias_mes = {
@@ -1511,13 +1530,31 @@ def exportar_estadisticas_operativas_excel(request):
         crear_hoja('Mantenimiento por vehículo', ['Vehículo', 'Mantenciones', 'Costo'], mantenimientos.values('vehiculo').annotate(total=Count('id'), costo=Sum('costo')).order_by('-costo').values_list('vehiculo', 'total', 'costo'))
 
     if puede_emergencias:
-        hora_semana = [[0 for _ in range(24)] for _ in range(7)]
-        for fecha in emergencias.values_list('fecha_hora_alarma', flat=True).iterator():
-            if fecha:
-                local = timezone.localtime(fecha)
-                hora_semana[local.weekday()][local.hour] += 1
         dias = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
-        crear_hoja('Día y hora de alarma', ['Día'] + [f'{h:02d}:00' for h in range(24)], [(dias[dia], *hora_semana[dia]) for dia in range(7)])
+        # Match the dashboard: prefer the linked operational dispatch time;
+        # historical emergencies without one fall back to their alarm time.
+        despachos_registrados = {}
+        for emergencia_id, fecha, hora in RegistroOperativo.objects.filter(
+            emergencia__in=emergencias,
+            tipo__in=['emergencia', 'emergencia_vehicular'],
+            hora_despacho__isnull=False,
+        ).exclude(fecha_inicio__isnull=True).values_list('emergencia_id', 'fecha_inicio', 'hora_despacho').iterator():
+            if emergencia_id not in despachos_registrados:
+                despachos_registrados[emergencia_id] = timezone.make_aware(
+                    datetime.combine(fecha, hora), timezone.get_current_timezone()
+                )
+        hora_semana = [[0 for _ in range(24)] for _ in range(7)]
+        for emergencia_id, alarma in emergencias.values_list('id', 'fecha_hora_alarma').iterator():
+            fecha_despacho = despachos_registrados.get(emergencia_id) or alarma
+            if fecha_despacho:
+                fecha_local = timezone.localtime(fecha_despacho)
+                hora_semana[fecha_local.weekday()][fecha_local.hour] += 1
+        hoja_horas = crear_hoja('Día y hora de despacho', ['Día'] + [f'{h:02d}:00' for h in range(24)], [(dias[dia], *hora_semana[dia]) for dia in range(7)])
+        from openpyxl.formatting.rule import ColorScaleRule
+        hoja_horas.conditional_formatting.add(
+            f'B2:Y{hoja_horas.max_row}',
+            ColorScaleRule(start_type='min', start_color='FFF2F2', mid_type='percentile', mid_value=50, mid_color='F4A6AE', end_type='max', end_color='DC3545')
+        )
 
         asistencia_carro = set()
         asistencia_cuartel = set()
@@ -1625,10 +1662,63 @@ def exportar_estadisticas_operativas_excel(request):
 
     for hoja in wb.worksheets:
         hoja.freeze_panes = 'A2'
-        hoja.auto_filter.ref = hoja.dimensions
+        hoja.sheet_view.showGridLines = False
+        if hoja.max_row > 1:
+            hoja.auto_filter.ref = hoja.dimensions
         for celda in hoja[1]:
             celda.font = openpyxl.styles.Font(bold=True, color='FFFFFF')
             celda.fill = openpyxl.styles.PatternFill('solid', fgColor='DC3545')
+            celda.alignment = openpyxl.styles.Alignment(vertical='center', wrap_text=True)
+        hoja.row_dimensions[1].height = 30
+        for fila in hoja.iter_rows(min_row=2):
+            for celda in fila:
+                celda.alignment = openpyxl.styles.Alignment(vertical='top', wrap_text=True)
+                if isinstance(celda.value, (int, float)):
+                    celda.number_format = '#,##0.##;[Red]-#,##0.##;–'
+        for indice in range(3, hoja.max_row + 1, 2):
+            for celda in hoja[indice]:
+                celda.fill = openpyxl.styles.PatternFill('solid', fgColor='F4F6F8')
+        hoja.sheet_properties.pageSetUpPr.fitToPage = True
+        hoja.page_setup.fitToWidth = 1
+        hoja.page_setup.fitToHeight = 0
+        hoja.page_setup.orientation = 'landscape'
+    from openpyxl.chart import BarChart, Reference
+    for nombre_hoja, titulo, celda, tipo in (
+        ('Emergencias por mes', 'Emergencias por mes', 'D2', 'col'),
+        ('Emergencias por tipo', 'Emergencias por tipo', 'L2', 'bar'),
+        ('Despachos por carro', 'Emergencias despachadas por carro', 'D18', 'bar'),
+        ('Top voluntarios', 'Participaciones por voluntario (Top 15)', 'L18', 'bar'),
+    ):
+        if nombre_hoja not in wb.sheetnames:
+            continue
+        origen = wb[nombre_hoja]
+        if origen.max_row < 2:
+            continue
+        grafico = BarChart()
+        grafico.type = tipo
+        grafico.style = 10
+        grafico.title = titulo
+        grafico.y_axis.title = 'Cantidad'
+        grafico.height = 7
+        grafico.width = 14
+        serie = Reference(origen, min_col=origen.max_column, min_row=1, max_row=origen.max_row)
+        categorias = Reference(origen, min_col=1, min_row=2, max_row=origen.max_row)
+        grafico.add_data(serie, titles_from_data=True)
+        grafico.set_categories(categorias)
+        grafico.legend = None
+        grafico.varyColors = False
+        for serie_grafico in grafico.series:
+            serie_grafico.graphicalProperties.solidFill = 'DC3545'
+            serie_grafico.graphicalProperties.line.solidFill = 'DC3545'
+        resumen.add_chart(grafico, celda)
+    resumen.sheet_view.showGridLines = False
+    resumen.column_dimensions['A'].width = 42
+    resumen.column_dimensions['B'].width = 34
+    for celda in resumen[1]:
+        celda.font = openpyxl.styles.Font(bold=True, color='FFFFFF')
+        celda.fill = openpyxl.styles.PatternFill('solid', fgColor='DC3545')
+        celda.alignment = openpyxl.styles.Alignment(vertical='center', wrap_text=True)
+    resumen.freeze_panes = 'A2'
     salida = BytesIO()
     wb.save(salida)
     salida.seek(0)
