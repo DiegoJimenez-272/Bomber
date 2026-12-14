@@ -5,32 +5,42 @@
 
 {% block content %}
 <div class="container-fluid px-0">
-    <header class="d-flex flex-column flex-md-row justify-content-between align-items-md-end gap-3 border-bottom pb-3 mb-4">
-        <div>
+    <header class="border-bottom pb-3 mb-4">
+        <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-end gap-3">
+          <div>
             <span class="small text-danger fw-bold text-uppercase">Personal e instrucción</span>
             <h1 class="h2 mb-1">Voluntarios</h1>
             <p class="text-muted mb-0">Directorio de integrantes activos del Cuerpo.</p>
+          </div>
+          <a class="btn btn-outline-danger flex-shrink-0" href="{% url 'voluntarios_exportar_excel' %}?q={{ busqueda|urlencode }}&amp;estado={{ estado_filtro|urlencode }}{% if compania_filtro %}&amp;compania={{ compania_filtro|urlencode }}{% endif %}"><i class="bi bi-file-earmark-excel me-1"></i>Exportar Excel</a>
         </div>
-        <form method="get" class="d-flex flex-column flex-md-row gap-2" role="search" style="width: min(100%, 720px);">
-            <label class="visually-hidden" for="voluntarios-search">Buscar voluntarios</label>
-            <input class="form-control flex-grow-1" style="min-width: 0;" id="voluntarios-search" name="q" type="search" value="{{ busqueda }}" placeholder="N° registro, nombre o apellido">
-            <label class="visually-hidden" for="filtro-estado-voluntario">Filtrar por estado</label>
-            <select class="form-select" id="filtro-estado-voluntario" name="estado" style="max-width: 180px;">
+        <form method="get" class="row g-2 align-items-end mt-2" role="search">
+            <div class="col-12 col-sm-6 col-lg-4">
+                <label class="form-label small mb-1" for="voluntarios-search">Buscar integrante</label>
+                <input class="form-control" id="voluntarios-search" name="q" type="search" value="{{ busqueda }}" placeholder="N° de registro, nombre o apellido">
+            </div>
+            <div class="col-12 col-sm-6 col-lg-2">
+                <label class="form-label small mb-1" for="filtro-estado-voluntario">Estado</label>
+                <select class="form-select" id="filtro-estado-voluntario" name="estado">
                 <option value="">Estados activos</option>
                 <option value="aspirante" {% if estado_filtro == 'aspirante' %}selected{% endif %}>Aspirante</option>
                 <option value="voluntario" {% if estado_filtro == 'voluntario' %}selected{% endif %}>Voluntario</option>
                 {% if puede_ver_inactivos %}<option value="baja" {% if estado_filtro == 'baja' %}selected{% endif %}>Baja</option>{% endif %}
-            </select>
+                </select>
+            </div>
             {% if request.user.is_superuser %}
-            <label class="visually-hidden" for="filtro-compania-voluntarios">Filtrar por compañía</label>
-            <select class="form-select" id="filtro-compania-voluntarios" name="compania" style="max-width: 210px;">
+            <div class="col-12 col-sm-6 col-lg-3">
+                <label class="form-label small mb-1" for="filtro-compania-voluntarios">Compañía</label>
+                <select class="form-select" id="filtro-compania-voluntarios" name="compania">
                 <option value="">Todas las compañías</option>
                 {% for compania in companias_filtro %}<option value="{{ compania.id }}" {% if compania_filtro == compania.id|stringformat:'s' %}selected{% endif %}>{{ compania.nombre }}</option>{% endfor %}
-            </select>
+                </select>
+            </div>
             {% endif %}
-            <button class="btn btn-danger flex-shrink-0 text-nowrap" type="submit"><i class="bi bi-search me-1"></i>Buscar</button>
+            <div class="col-12 col-sm-6 col-lg-2">
+                <button class="btn btn-danger w-100 text-nowrap" type="submit"><i class="bi bi-search me-1"></i>Buscar</button>
+            </div>
         </form>
-        <a class="btn btn-outline-danger" href="{% url 'voluntarios_exportar_excel' %}?q={{ busqueda|urlencode }}&amp;estado={{ estado_filtro|urlencode }}{% if compania_filtro %}&amp;compania={{ compania_filtro|urlencode }}{% endif %}"><i class="bi bi-file-earmark-excel me-1"></i>Exportar Excel</a>
     </header>
 
     <section class="card shadow-sm border-0">
