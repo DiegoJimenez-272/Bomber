@@ -21,9 +21,16 @@
                 <option value="voluntario" {% if estado_filtro == 'voluntario' %}selected{% endif %}>Voluntario</option>
                 {% if puede_ver_inactivos %}<option value="baja" {% if estado_filtro == 'baja' %}selected{% endif %}>Baja</option>{% endif %}
             </select>
+            {% if request.user.is_superuser %}
+            <label class="visually-hidden" for="filtro-compania-voluntarios">Filtrar por compañía</label>
+            <select class="form-select" id="filtro-compania-voluntarios" name="compania" style="max-width: 210px;">
+                <option value="">Todas las compañías</option>
+                {% for compania in companias_filtro %}<option value="{{ compania.id }}" {% if compania_filtro == compania.id|stringformat:'s' %}selected{% endif %}>{{ compania.nombre }}</option>{% endfor %}
+            </select>
+            {% endif %}
             <button class="btn btn-danger flex-shrink-0 text-nowrap" type="submit"><i class="bi bi-search me-1"></i>Buscar</button>
         </form>
-        <a class="btn btn-outline-danger" href="{% url 'voluntarios_exportar_excel' %}?q={{ busqueda|urlencode }}&amp;estado={{ estado_filtro|urlencode }}"><i class="bi bi-file-earmark-excel me-1"></i>Exportar Excel</a>
+        <a class="btn btn-outline-danger" href="{% url 'voluntarios_exportar_excel' %}?q={{ busqueda|urlencode }}&amp;estado={{ estado_filtro|urlencode }}{% if compania_filtro %}&amp;compania={{ compania_filtro|urlencode }}{% endif %}"><i class="bi bi-file-earmark-excel me-1"></i>Exportar Excel</a>
     </header>
 
     <section class="card shadow-sm border-0">
@@ -54,9 +61,9 @@
             <small class="text-muted">Mostrando {{ page_obj.start_index }}–{{ page_obj.end_index }} de {{ page_obj.paginator.count }} voluntarios</small>
             {% if page_obj.paginator.num_pages > 1 %}
             <nav aria-label="Paginación de voluntarios"><ul class="pagination pagination-sm mb-0">
-                {% if page_obj.has_previous %}<li class="page-item"><a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if busqueda %}&amp;q={{ busqueda|urlencode }}{% endif %}{% if estado_filtro %}&amp;estado={{ estado_filtro|urlencode }}{% endif %}" aria-label="Anterior">‹</a></li>{% else %}<li class="page-item disabled"><span class="page-link">‹</span></li>{% endif %}
-                {% for num in page_obj.paginator.page_range %}{% if num == page_obj.number %}<li class="page-item active"><span class="page-link">{{ num }}</span></li>{% elif num >= page_obj.number|add:'-2' and num <= page_obj.number|add:'2' %}<li class="page-item"><a class="page-link" href="?page={{ num }}{% if busqueda %}&amp;q={{ busqueda|urlencode }}{% endif %}{% if estado_filtro %}&amp;estado={{ estado_filtro|urlencode }}{% endif %}">{{ num }}</a></li>{% endif %}{% endfor %}
-                {% if page_obj.has_next %}<li class="page-item"><a class="page-link" href="?page={{ page_obj.next_page_number }}{% if busqueda %}&amp;q={{ busqueda|urlencode }}{% endif %}{% if estado_filtro %}&amp;estado={{ estado_filtro|urlencode }}{% endif %}" aria-label="Siguiente">›</a></li>{% else %}<li class="page-item disabled"><span class="page-link">›</span></li>{% endif %}
+                {% if page_obj.has_previous %}<li class="page-item"><a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if busqueda %}&amp;q={{ busqueda|urlencode }}{% endif %}{% if estado_filtro %}&amp;estado={{ estado_filtro|urlencode }}{% endif %}{% if compania_filtro %}&amp;compania={{ compania_filtro|urlencode }}{% endif %}" aria-label="Anterior">‹</a></li>{% else %}<li class="page-item disabled"><span class="page-link">‹</span></li>{% endif %}
+                {% for num in page_obj.paginator.page_range %}{% if num == page_obj.number %}<li class="page-item active"><span class="page-link">{{ num }}</span></li>{% elif num >= page_obj.number|add:'-2' and num <= page_obj.number|add:'2' %}<li class="page-item"><a class="page-link" href="?page={{ num }}{% if busqueda %}&amp;q={{ busqueda|urlencode }}{% endif %}{% if estado_filtro %}&amp;estado={{ estado_filtro|urlencode }}{% endif %}{% if compania_filtro %}&amp;compania={{ compania_filtro|urlencode }}{% endif %}">{{ num }}</a></li>{% endif %}{% endfor %}
+                {% if page_obj.has_next %}<li class="page-item"><a class="page-link" href="?page={{ page_obj.next_page_number }}{% if busqueda %}&amp;q={{ busqueda|urlencode }}{% endif %}{% if estado_filtro %}&amp;estado={{ estado_filtro|urlencode }}{% endif %}{% if compania_filtro %}&amp;compania={{ compania_filtro|urlencode }}{% endif %}" aria-label="Siguiente">›</a></li>{% else %}<li class="page-item disabled"><span class="page-link">›</span></li>{% endif %}
             </ul></nav>
             {% endif %}
         </div>

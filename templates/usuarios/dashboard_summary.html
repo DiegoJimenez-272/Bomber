@@ -294,6 +294,16 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body pb-2">
+                    <div class="mb-3">
+                        <label for="reporteCompania" class="form-label fw-semibold">Compañía del reporte</label>
+                        <select id="reporteCompania" class="form-select">
+                            <option value="">Todas las compañías</option>
+                            {% for compania in companias_para_filtro %}
+                            <option value="{{ compania.id }}">{{ compania.nombre }}</option>
+                            {% endfor %}
+                        </select>
+                        <div class="form-text">Los módulos se filtrarán con los registros asociados a esta compañía.</div>
+                    </div>
                     <div class="d-flex justify-content-end mb-2">
                         <a href="#" id="toggleTodosModulos" class="text-decoration-none small text-danger fw-bold">Desmarcar todos</a>
                     </div>
@@ -587,12 +597,15 @@ document.addEventListener('DOMContentLoaded', function () {
             return;
         }
         const baseUrl = formato === 'pdf' ? "{% url 'generar_reporte_anual' %}" : "{% url 'generar_reporte_anual_excel' %}";
+        const compania = document.getElementById('reporteCompania')?.value || '';
         
         const textoOriginal = boton.innerHTML;
         boton.innerHTML = `<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Generando...`;
         btnPdf.disabled = true; btnExcel.disabled = true;
         
-        window.location.href = `${baseUrl}?modulos=${modulos}`;
+        const parametros = new URLSearchParams({modulos});
+        if (compania) parametros.set('compania', compania);
+        window.location.href = `${baseUrl}?${parametros.toString()}`;
         
         setTimeout(() => {
             boton.innerHTML = textoOriginal;

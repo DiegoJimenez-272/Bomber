@@ -1637,148 +1637,167 @@ def exportar_estadisticas_operativas_excel(request):
     return response
 
 
+def _companias_y_consultas_reporte(request):
+    compania_id = None
+    compania = None
+    raw_compania = (request.GET.get('compania') or '').strip()
+    if raw_compania and raw_compania.lower() != 'todas':
+        if not raw_compania.isdigit():
+            raise Http404('La compañía seleccionada no es válida.')
+        compania = get_object_or_404(Compania, pk=int(raw_compania))
+        compania_id = compania.pk
+
+    consultas = {
+        'proyectos': Proyecto.objects.all(),
+        'emergencias': Emergencia.objects.all(),
+        'salidas': SalidaTerreno.objects.all(),
+        'mantenimientos': Mantenimiento.objects.all(),
+        'inventario': Inventario.objects.all(),
+        'caja': CajaChica.objects.all(),
+        'cursos': Capacitacion.objects.all(),
+        'documentos': Documento.objects.filter(es_de_inspector=False),
+    }
+    if compania_id:
+        consultas['proyectos'] = consultas['proyectos'].filter(
+            Q(responsable__compania_id=compania_id) | Q(creado_por__compania_id=compania_id)
+        ).distinct()
+        consultas['emergencias'] = consultas['emergencias'].filter(
+            Q(unidades_asistencia__unidad__compania_id=compania_id)
+            | Q(unidades_asistencia__asistentes__compania_id=compania_id)
+            | Q(asistentes__compania_id=compania_id)
+            | Q(registros_operativos__vehiculo__compania_id=compania_id)
+            | Q(registros_operativos__unidades__compania_id=compania_id)
+            | Q(oficial_a_cargo__compania_id=compania_id)
+        ).distinct()
+        consultas['salidas'] = consultas['salidas'].filter(
+            Q(unidades__compania_id=compania_id)
+            | Q(asistencias_unidades__asistentes__compania_id=compania_id)
+            | Q(personal_a_cargo__compania_id=compania_id)
+        ).distinct()
+        consultas['mantenimientos'] = consultas['mantenimientos'].filter(
+            Q(compania_caja_id=compania_id) | Q(responsable__compania_id=compania_id)
+        ).distinct()
+        consultas['inventario'] = consultas['inventario'].filter(compania_id=compania_id)
+        consultas['caja'] = consultas['caja'].filter(compania_id=compania_id)
+        consultas['cursos'] = consultas['cursos'].filter(
+            Q(companias_invitadas__id=compania_id) | Q(creado_por__compania_id=compania_id)
+        ).distinct()
+        consultas['documentos'] = consultas['documentos'].filter(compania_id=compania_id)
+    return compania, consultas
+
+
+def _fecha_hora_reporte(valor):
+    if not valor:
+        return 'Sin fecha'
+    if timezone.is_aware(valor):
+        valor = timezone.localtime(valor)
+    return valor.strftime('%d/%m/%Y %H:%M')
+
+
 @login_required
 def generar_reporte_anual_pdf(request):
     if not request.user.is_superuser:
         messages.error(request, 'No tienes permiso para generar este tipo de reportes.')
         return redirect('dashboard_summary')
 
-    # --- Módulos a exportar ---
-    modulos_str = request.GET.get('modulos', 'documentos,inventario,salidas,emergencias,cursos,mantenimientos,proyectos,caja_chica')
-    modulos = [m.strip() for m in modulos_str.split(',') if m.strip()]
+    modulos_disponibles = {'documentos', 'inventario', 'salidas', 'emergencias', 'cursos', 'mantenimientos', 'proyectos', 'caja_chica'}
+    modulos = [m for m in request.GET.get('modulos', ','.join(sorted(modulos_disponibles))).split(',') if m in modulos_disponibles]
+    compania, consultas = _companias_y_consultas_reporte(request)
+    from reportlab.lib.pagesizes import landscape
+    from django.utils.html import escape as html_escape
 
-    # --- Configuración del Documento PDF ---
     response = HttpResponse(content_type='application/pdf')
-    response['Content-Disposition'] = f'attachment; filename="reporte_anual_{timezone.now().year}.pdf"'
-
-    doc = SimpleDocTemplate(response, pagesize=letter, topMargin=inch, bottomMargin=inch)
-    story = []
+    response['Content-Disposition'] = f'attachment; filename="reporte_personalizado_{timezone.localdate():%Y%m%d}.pdf"'
+    doc = SimpleDocTemplate(response, pagesize=landscape(letter), leftMargin=0.42 * inch, rightMargin=0.42 * inch, topMargin=0.55 * inch, bottomMargin=0.55 * inch)
     styles = getSampleStyleSheet()
-    styles.add(ParagraphStyle(name='TitleStyle', fontSize=24, alignment=TA_CENTER, spaceAfter=20, fontName='Helvetica-Bold'))
-    styles.add(ParagraphStyle(name='HeaderStyle', fontSize=16, alignment=TA_LEFT, spaceAfter=12, fontName='Helvetica-Bold'))
-    styles.add(ParagraphStyle(name='BodyStyle', fontSize=10, alignment=TA_LEFT, leading=14))
+    title_style = ParagraphStyle('ExportTitle', parent=styles['Title'], fontSize=20, leading=24, textColor=colors.HexColor('#212529'), spaceAfter=6)
+    subtitle_style = ParagraphStyle('ExportSubtitle', parent=styles['Normal'], fontSize=9, leading=12, textColor=colors.HexColor('#68707a'), spaceAfter=4)
+    section_style = ParagraphStyle('ExportSection', parent=styles['Heading2'], fontSize=13, leading=16, textColor=colors.HexColor('#c82333'), spaceBefore=14, spaceAfter=7, keepWithNext=True)
+    cell_style = ParagraphStyle('ExportCell', parent=styles['BodyText'], fontName='Helvetica', fontSize=8, leading=10, wordWrap='CJK')
+    header_style = ParagraphStyle('ExportHeader', parent=cell_style, fontName='Helvetica-Bold', textColor=colors.white)
+    story = [
+        Paragraph('Reporte personalizado del sistema', title_style),
+        Paragraph(f"Compañía: {html_escape(compania.nombre if compania else 'Todas las compañías')}", subtitle_style),
+        Paragraph(f"Generado: {timezone.localtime():%d/%m/%Y %H:%M} · Módulos: {len(modulos)}", subtitle_style),
+        Spacer(1, 0.15 * inch),
+    ]
 
-    # --- Contenido del PDF ---
-    # Título
-    story.append(Paragraph(f"Memoria Anual {timezone.now().year}", styles['TitleStyle']))
-    story.append(Paragraph(f"Cuerpo de Bomberos - Reporte General del Sistema", styles['h2']))
-    story.append(Spacer(1, 0.5 * inch))
-
-    # Función para crear tablas estilizadas
-    def create_table(data):
-        table = Table(data, colWidths=[doc.width/len(data[0])]*len(data[0]))
-        table.setStyle(TableStyle([
+    def create_table(data, proporciones):
+        rows = []
+        for index, row in enumerate(data):
+            estilo = header_style if index == 0 else cell_style
+            rows.append([Paragraph(html_escape(str(value if value is not None else '—')).replace('\n', '<br/>'), estilo) for value in row])
+        total = sum(proporciones)
+        widths = [doc.width * value / total for value in proporciones]
+        table = Table(rows, colWidths=widths, repeatRows=1, hAlign='LEFT', splitByRow=1)
+        reglas = [
             ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#dc3545')),
-            ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
-            ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
-            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-            ('BOTTOMPADDING', (0, 0), (-1, 0), 12),
-            ('BACKGROUND', (0, 1), (-1, -1), colors.whitesmoke),
-            ('GRID', (0, 0), (-1, -1), 1, colors.black)
-        ]))
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ('ALIGN', (0, 0), (-1, 0), 'LEFT'),
+            ('LEFTPADDING', (0, 0), (-1, -1), 6),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 6),
+            ('TOPPADDING', (0, 0), (-1, -1), 5),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
+            ('GRID', (0, 0), (-1, -1), 0.35, colors.HexColor('#d5d9de')),
+        ]
+        if len(rows) > 1:
+            reglas.append(('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#f4f5f7')]))
+        table.setStyle(TableStyle(reglas))
         return table
 
-    # 1. Proyectos
+    def agregar_seccion(titulo, filas, proporciones):
+        story.append(Paragraph(titulo, section_style))
+        story.append(create_table(filas, proporciones))
+
     if 'proyectos' in modulos:
-        story.append(Paragraph("Resumen de Proyectos", styles['HeaderStyle']))
-        proyectos = Proyecto.objects.all()
-        proyectos_data = [['Nombre', 'Tipo', 'Responsable', 'Presupuesto']]
-        for p in proyectos:
-            proyectos_data.append([
-                p.nombre, p.tipo, p.responsable.get_full_name() if p.responsable else 'N/A', f"${p.presupuesto or 0:,.0f}"
-            ])
-        story.append(create_table(proyectos_data))
-        story.append(Spacer(1, 0.3 * inch))
+        proyectos = consultas['proyectos'].select_related('responsable')
+        filas = [['Proyecto', 'Tipo', 'Responsable', 'Presupuesto']]
+        filas += [[p.nombre, p.tipo, p.responsable.get_full_name() if p.responsable else 'Sin responsable', f"${p.presupuesto or 0:,.0f}"] for p in proyectos]
+        agregar_seccion('Proyectos', filas, [3, 1.5, 2.5, 1.3])
 
-    # 2. Emergencias
     if 'emergencias' in modulos:
-        story.append(Paragraph("Resumen de Emergencias", styles['HeaderStyle']))
-        emergencias = Emergencia.objects.all()
-        emergencias_data = [['Tipo', 'Dirección', 'Fecha', 'Estado']]
-        for e in emergencias:
-            emergencias_data.append([
-                e.get_tipo_display(), e.direccion, e.fecha_hora_alarma.strftime('%d/%m/%Y'), e.estado
-            ])
-        story.append(create_table(emergencias_data))
-        story.append(Spacer(1, 0.3 * inch))
+        emergencias = consultas['emergencias'].select_related('oficial_a_cargo').prefetch_related('unidades_asistencia__unidad__compania')
+        filas = [['Tipo / clave', 'Dirección', 'Fecha y hora de alarma', 'Estado']]
+        filas += [[e.get_tipo_display(), e.direccion or 'Sin dirección', _fecha_hora_reporte(e.fecha_hora_alarma), e.estado] for e in emergencias]
+        agregar_seccion('Emergencias', filas, [2.3, 5.4, 2, 1.2])
 
-    # 3. Salidas a Terreno
     if 'salidas' in modulos:
-        story.append(Paragraph("Resumen de Salidas a Terreno", styles['HeaderStyle']))
-        salidas = SalidaTerreno.objects.all()
-        salidas_data = [['Motivo', 'Fecha Salida', 'A Cargo', 'Km Recorridos']]
-        for s in salidas:
-            salidas_data.append([
-                s.motivo, s.fecha_hora_salida.strftime('%d/%m/%Y'), s.personal_a_cargo.get_full_name() if s.personal_a_cargo else 'N/A', f"{s.kilometros_recorridos or 0} km"
-            ])
-        story.append(create_table(salidas_data))
-        story.append(Spacer(1, 0.3 * inch))
+        salidas = consultas['salidas'].select_related('personal_a_cargo').prefetch_related('unidades__compania')
+        filas = [['Motivo / dirección', 'Fecha de salida', 'Responsable', 'Kilómetros']]
+        filas += [[s.motivo, _fecha_hora_reporte(s.fecha_hora_salida), s.personal_a_cargo.get_full_name() if s.personal_a_cargo else 'Sin responsable', f'{s.kilometros_recorridos if s.kilometros_recorridos is not None else 0} km'] for s in salidas]
+        agregar_seccion('Salidas a terreno', filas, [3.3, 2, 2.8, 1.2])
 
-    # 4. Mantenimientos
     if 'mantenimientos' in modulos:
-        story.append(Paragraph("Resumen de Mantenimientos", styles['HeaderStyle']))
-        mantenimientos = Mantenimiento.objects.all()
-        mantenimientos_data = [['Vehículo', 'Fecha', 'Tipo', 'Costo']]
-        for m in mantenimientos:
-            mantenimientos_data.append([
-                m.vehiculo, m.fecha.strftime('%d/%m/%Y'), m.tipo, f"${m.costo or 0:,.0f}"
-            ])
-        story.append(create_table(mantenimientos_data))
-        story.append(Spacer(1, 0.3 * inch))
+        mantenimientos = consultas['mantenimientos'].select_related('responsable')
+        filas = [['Vehículo', 'Fecha', 'Tipo', 'Estado', 'Costo']]
+        filas += [[m.vehiculo, m.fecha.strftime('%d/%m/%Y') if m.fecha else 'Sin fecha', m.tipo, m.estado, f'${m.costo or 0:,.0f}'] for m in mantenimientos]
+        agregar_seccion('Mantenimientos', filas, [2.8, 1.3, 1.5, 1.5, 1.3])
 
-    # 5. Inventario
     if 'inventario' in modulos:
-        story.append(Paragraph("Resumen de Inventario", styles['HeaderStyle']))
-        inventario = Inventario.objects.all()
-        # Agrupamos los items por nombre, ubicación y estado para obtener la cantidad
-        inventario_agrupado = Inventario.objects.values('nombre', 'ubicacion', 'estado').annotate(cantidad=Count('id')).order_by('nombre')
-        
-        inventario_data = [['Nombre', 'Cantidad', 'Ubicación', 'Estado']]
-        for i in inventario_agrupado:
-            inventario_data.append([Inventario.ITEM_CHOICES_DICT.get(i['nombre'], i['nombre']), i['cantidad'], i['ubicacion'], i['estado']])
-        story.append(create_table(inventario_data))
-        story.append(Spacer(1, 0.3 * inch))
+        inventario_agrupado = consultas['inventario'].values('nombre', 'ubicacion', 'estado').annotate(cantidad=Count('id')).order_by('nombre', 'ubicacion', 'estado')
+        filas = [['Material', 'Cantidad', 'Ubicación', 'Estado']]
+        filas += [[Inventario.ITEM_CHOICES_DICT.get(i['nombre'], i['nombre']), i['cantidad'], i['ubicacion'], i['estado']] for i in inventario_agrupado]
+        agregar_seccion('Inventario', filas, [3, 1, 3.5, 1.5])
 
-    # 6. Caja
     if 'caja_chica' in modulos:
-        story.append(Paragraph("Resumen de Caja", styles['HeaderStyle']))
-        caja_chica = CajaChica.objects.all()
-        if not request.user.is_superuser:
-            if request.user.compania:
-                caja_chica = caja_chica.filter(compania=request.user.compania)
-            else:
-                caja_chica = CajaChica.objects.none()
-                
-        caja_chica_data = [['Fecha', 'Tipo', 'Tipo de cuenta', 'Descripción', 'Monto']]
-        for c in caja_chica:
-            monto_str = f"+${c.monto:,.0f}" if c.tipo == 'Ingreso' else f"-${c.monto:,.0f}"
-            caja_chica_data.append([c.fecha.strftime('%d/%m/%Y'), c.tipo, c.get_tipo_cuenta_display() if c.tipo_cuenta else '—', c.descripcion, monto_str])
-        story.append(create_table(caja_chica_data))
-        story.append(Spacer(1, 0.3 * inch))
+        caja_chica = consultas['caja'].select_related('compania', 'responsable')
+        filas = [['Fecha', 'Tipo', 'Cuenta', 'Descripción', 'Monto']]
+        filas += [[timezone.localtime(c.fecha).strftime('%d/%m/%Y %H:%M') if timezone.is_aware(c.fecha) else c.fecha.strftime('%d/%m/%Y %H:%M'), c.tipo, c.get_tipo_cuenta_display() if c.tipo_cuenta else '—', c.descripcion, f"{'+' if c.tipo == 'Ingreso' else '−'}${c.monto:,.0f}"] for c in caja_chica]
+        agregar_seccion('Caja', filas, [1.8, 1.1, 1.5, 4.5, 1.5])
 
-    # 7. Cursos
     if 'cursos' in modulos:
-        story.append(Paragraph("Resumen de Cursos", styles['HeaderStyle']))
-        capacitaciones = Capacitacion.objects.select_related('curso_malla', 'facilitador').all()
-        cursos_data = [['Nombre', 'Lugar', 'Fecha Inicio', 'Asistentes']]
-        for c in capacitaciones:
-            cursos_data.append([c.nombre, c.lugar, c.fecha_inicio.strftime('%d/%m/%Y'), str(c.asistentes.count())])
-        if len(cursos_data) > 1: story.append(create_table(cursos_data))
-        story.append(Spacer(1, 0.3 * inch))
+        capacitaciones = consultas['cursos'].prefetch_related('asistentes')
+        filas = [['Citación o curso', 'Actividad', 'Lugar', 'Fecha de inicio', 'Asistentes']]
+        filas += [[c.nombre, c.get_tipo_actividad_display(), c.lugar, _fecha_hora_reporte(c.fecha_inicio), c.asistentes.count()] for c in capacitaciones]
+        agregar_seccion('Cursos y actividades', filas, [2.8, 1.8, 2.5, 2.2, 1.1])
 
-    # 8. Documentos
     if 'documentos' in modulos:
-        story.append(Paragraph("Resumen de Documentos", styles['HeaderStyle']))
-        documentos = Documento.objects.all()
-        doc_data = [['Nombre', 'Subido por', 'Fecha', 'Tamaño']]
-        for d in documentos:
-            doc_data.append([d.nombre, d.subido_por.get_full_name() if d.subido_por else 'N/A', d.subido_en.strftime('%d/%m/%Y'), f"{d.tamano_seguro / 1024:.1f} KB"])
-        if len(doc_data) > 1: story.append(create_table(doc_data))
-        story.append(Spacer(1, 0.3 * inch))
+        documentos = consultas['documentos'].select_related('subido_por', 'compania')
+        filas = [['Documento', 'Subido por', 'Fecha', 'Tamaño']]
+        filas += [[d.nombre, d.subido_por.get_full_name() if d.subido_por else 'Sin usuario', _fecha_hora_reporte(d.subido_en), f'{d.tamano_seguro / 1024:.1f} KB'] for d in documentos]
+        agregar_seccion('Documentos', filas, [3.5, 2.5, 2, 1.2])
 
-    # --- Generar el PDF ---
     doc.build(story)
-
     return response
 
 @login_required
@@ -1787,110 +1806,83 @@ def generar_reporte_anual_excel(request):
         messages.error(request, 'No tienes permiso para generar este tipo de reportes.')
         return redirect('dashboard_summary')
 
-    # --- Módulos a exportar ---
-    modulos_str = request.GET.get('modulos', 'documentos,inventario,salidas,emergencias,cursos,mantenimientos,proyectos,caja_chica')
-    modulos = [m.strip() for m in modulos_str.split(',') if m.strip()]
-
-    # --- Configuración del Documento Excel ---
+    modulos_disponibles = {'documentos', 'inventario', 'salidas', 'emergencias', 'cursos', 'mantenimientos', 'proyectos', 'caja_chica'}
+    modulos = [m for m in request.GET.get('modulos', ','.join(sorted(modulos_disponibles))).split(',') if m in modulos_disponibles]
+    compania, consultas = _companias_y_consultas_reporte(request)
     response = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-    response['Content-Disposition'] = f'attachment; filename="reporte_anual_{timezone.now().year}.xlsx"'
-
+    response['Content-Disposition'] = f'attachment; filename="reporte_personalizado_{timezone.localdate():%Y%m%d}.xlsx"'
     workbook = openpyxl.Workbook()
+    resumen = workbook.active
+    resumen.title = 'Resumen'
+    resumen.append(['Campo', 'Detalle'])
+    resumen.append(['Compañía', compania.nombre if compania else 'Todas las compañías'])
+    resumen.append(['Generado', timezone.localtime().strftime('%d/%m/%Y %H:%M')])
+    resumen.append(['Módulos incluidos', ', '.join(modulos) or 'Ninguno'])
 
-    # --- Función para añadir datos a una hoja ---
     def add_sheet(title, headers, data_rows):
-        sheet = workbook.create_sheet(title=title)
+        sheet = workbook.create_sheet(title=title[:31])
         sheet.append(headers)
         for row in data_rows:
             sheet.append(row)
-        # (Opcional) Añadir estilos, autoajuste de columnas, etc.
+        return sheet
 
-    # 1. Proyectos
     if 'proyectos' in modulos:
-        proyectos = Proyecto.objects.all()
-        proyectos_data = []
-        for p in proyectos:
-            proyectos_data.append([
-                p.nombre, p.tipo, p.responsable.get_full_name() if p.responsable else 'N/A', p.presupuesto or 0
-            ])
-        add_sheet("Proyectos", ['Nombre', 'Tipo', 'Responsable', 'Presupuesto'], proyectos_data)
+        proyectos_data = [[p.nombre, p.tipo, p.responsable.get_full_name() if p.responsable else 'Sin responsable', float(p.presupuesto or 0)] for p in consultas['proyectos'].select_related('responsable')]
+        add_sheet('Proyectos', ['Proyecto', 'Tipo', 'Responsable', 'Presupuesto'], proyectos_data)
 
-    # 2. Emergencias
     if 'emergencias' in modulos:
-        emergencias = Emergencia.objects.all()
-        emergencias_data = []
-        for e in emergencias:
-            emergencias_data.append([
-                e.get_tipo_display(), e.direccion, e.fecha_hora_alarma.strftime('%d/%m/%Y %H:%M'), e.estado
-            ])
-        add_sheet("Emergencias", ['Tipo', 'Dirección', 'Fecha', 'Estado'], emergencias_data)
+        emergencias_data = [[e.get_tipo_display(), e.direccion or 'Sin dirección', _fecha_hora_reporte(e.fecha_hora_alarma), e.estado] for e in consultas['emergencias']]
+        add_sheet('Emergencias', ['Tipo / clave', 'Dirección', 'Fecha y hora de alarma', 'Estado'], emergencias_data)
 
-    # 3. Salidas a Terreno
     if 'salidas' in modulos:
-        salidas = SalidaTerreno.objects.all()
-        salidas_data = []
-        for s in salidas:
-            salidas_data.append([
-                s.motivo, s.fecha_hora_salida.strftime('%d/%m/%Y %H:%M'), s.personal_a_cargo.get_full_name() if s.personal_a_cargo else 'N/A', s.kilometros_recorridos or 0
-            ])
-        add_sheet("Salidas a Terreno", ['Motivo', 'Fecha Salida', 'A Cargo', 'Km Recorridos'], salidas_data)
+        salidas_data = [[s.motivo, _fecha_hora_reporte(s.fecha_hora_salida), s.personal_a_cargo.get_full_name() if s.personal_a_cargo else 'Sin responsable', s.kilometros_recorridos or 0] for s in consultas['salidas'].select_related('personal_a_cargo')]
+        add_sheet('Salidas a terreno', ['Motivo / dirección', 'Fecha de salida', 'Responsable', 'Kilómetros'], salidas_data)
 
-    # 4. Mantenimientos
     if 'mantenimientos' in modulos:
-        mantenimientos = Mantenimiento.objects.all()
-        mantenimientos_data = []
-        for m in mantenimientos:
-            mantenimientos_data.append([
-                m.vehiculo, m.fecha.strftime('%d/%m/%Y'), m.tipo, m.costo or 0
-            ])
-        add_sheet("Mantenimientos", ['Vehículo', 'Fecha', 'Tipo', 'Costo'], mantenimientos_data)
+        mantenimientos_data = [[m.vehiculo, m.fecha.strftime('%d/%m/%Y') if m.fecha else 'Sin fecha', m.tipo, m.estado, float(m.costo or 0)] for m in consultas['mantenimientos']]
+        add_sheet('Mantenimientos', ['Vehículo', 'Fecha', 'Tipo', 'Estado', 'Costo'], mantenimientos_data)
 
-    # 5. Inventario
     if 'inventario' in modulos:
-        inventario_agrupado = Inventario.objects.values('nombre', 'ubicacion', 'estado').annotate(cantidad=Count('id')).order_by('nombre')
-        inventario_data = []
-        for i in inventario_agrupado:
-            inventario_data.append([Inventario.ITEM_CHOICES_DICT.get(i['nombre'], i['nombre']), i['cantidad'], i['ubicacion'], i['estado']])
-        add_sheet("Inventario", ['Nombre', 'Cantidad', 'Ubicación', 'Estado'], inventario_data)
+        inventario_agrupado = consultas['inventario'].values('nombre', 'ubicacion', 'estado').annotate(cantidad=Count('id')).order_by('nombre', 'ubicacion', 'estado')
+        inventario_data = [[Inventario.ITEM_CHOICES_DICT.get(i['nombre'], i['nombre']), i['cantidad'], i['ubicacion'], i['estado']] for i in inventario_agrupado]
+        add_sheet('Inventario', ['Material', 'Cantidad', 'Ubicación', 'Estado'], inventario_data)
 
-    # 6. Caja
     if 'caja_chica' in modulos:
-        caja_chica = CajaChica.objects.all()
-        if not request.user.is_superuser:
-            if request.user.compania:
-                caja_chica = caja_chica.filter(compania=request.user.compania)
-            else:
-                caja_chica = CajaChica.objects.none()
-                
-        caja_chica_data = []
-        for c in caja_chica:
-            monto = c.monto if c.tipo == 'Ingreso' else -c.monto
-            caja_chica_data.append([c.fecha.strftime('%d/%m/%Y'), c.tipo, c.get_tipo_cuenta_display() if c.tipo_cuenta else '', c.descripcion, monto])
-        add_sheet("Caja", ['Fecha', 'Tipo', 'Tipo de cuenta', 'Descripción', 'Monto'], caja_chica_data)
+        caja_chica_data = [[timezone.localtime(c.fecha).strftime('%d/%m/%Y %H:%M') if timezone.is_aware(c.fecha) else c.fecha.strftime('%d/%m/%Y %H:%M'), c.tipo, c.get_tipo_cuenta_display() if c.tipo_cuenta else '—', c.descripcion, float(c.monto if c.tipo == 'Ingreso' else -c.monto)] for c in consultas['caja'].select_related('compania')]
+        add_sheet('Caja', ['Fecha', 'Tipo', 'Tipo de cuenta', 'Descripción', 'Monto'], caja_chica_data)
 
-    # 7. Cursos
     if 'cursos' in modulos:
-        capacitaciones = Capacitacion.objects.all()
-        cursos_data = []
-        for c in capacitaciones:
-            cursos_data.append([c.nombre, c.lugar, c.fecha_inicio.strftime('%d/%m/%Y %H:%M'), c.asistentes.count()])
-        add_sheet("Cursos", ['Nombre', 'Lugar', 'Fecha Inicio', 'Asistentes'], cursos_data)
+        cursos_data = [[c.nombre, c.get_tipo_actividad_display(), c.lugar, _fecha_hora_reporte(c.fecha_inicio), c.asistentes.count()] for c in consultas['cursos'].prefetch_related('asistentes')]
+        add_sheet('Cursos y actividades', ['Citación o curso', 'Actividad', 'Lugar', 'Fecha de inicio', 'Asistentes'], cursos_data)
 
-    # 8. Documentos
     if 'documentos' in modulos:
-        documentos = Documento.objects.all()
-        doc_data = []
-        for d in documentos:
-            doc_data.append([d.nombre, d.subido_por.get_full_name() if d.subido_por else 'N/A', d.subido_en.strftime('%d/%m/%Y %H:%M'), round(d.tamano_seguro / 1024, 2)])
-        add_sheet("Documentos", ['Nombre', 'Subido por', 'Fecha', 'Tamaño (KB)'], doc_data)
+        doc_data = [[d.nombre, d.subido_por.get_full_name() if d.subido_por else 'Sin usuario', _fecha_hora_reporte(d.subido_en), round(d.tamano_seguro / 1024, 2)] for d in consultas['documentos'].select_related('subido_por', 'compania')]
+        add_sheet('Documentos', ['Documento', 'Subido por', 'Fecha', 'Tamaño (KB)'], doc_data)
 
-    # Eliminar la hoja por defecto que crea openpyxl
-    if len(workbook.sheetnames) > 1 and 'Sheet' in workbook.sheetnames:
-        del workbook['Sheet']
+    for sheet in workbook.worksheets:
+        sheet.freeze_panes = 'A2'
+        if sheet.max_column and sheet.max_row > 1:
+            sheet.auto_filter.ref = sheet.dimensions
+        for cell in sheet[1]:
+            cell.font = openpyxl.styles.Font(bold=True, color='FFFFFF')
+            cell.fill = openpyxl.styles.PatternFill('solid', fgColor='DC3545')
+            cell.alignment = openpyxl.styles.Alignment(horizontal='center', vertical='center', wrap_text=True)
+        sheet.row_dimensions[1].height = 28
+        for row in sheet.iter_rows(min_row=2):
+            for cell in row:
+                cell.alignment = openpyxl.styles.Alignment(vertical='top', wrap_text=True)
+                if isinstance(cell.value, (int, float)):
+                    cell.number_format = '#,##0.##'
+        for column in sheet.columns:
+            letter = column[0].column_letter
+            max_length = max((len(str(cell.value or '')) for cell in column[:250]), default=10)
+            sheet.column_dimensions[letter].width = min(max(max_length + 2, 12), 48)
+        if sheet.max_row > 2:
+            for row_index in range(3, sheet.max_row + 1, 2):
+                for cell in sheet[row_index]:
+                    cell.fill = openpyxl.styles.PatternFill('solid', fgColor='F4F5F7')
 
-    # --- Guardar el libro de trabajo en la respuesta HTTP ---
     workbook.save(response)
-
     return response
 
 @login_required
@@ -5379,6 +5371,7 @@ def voluntarios_view(request):
         voluntarios = voluntarios.filter(is_active=True).exclude(estado_actual='baja')
     busqueda = (request.GET.get('q') or '').strip()
     estado_filtro = request.GET.get('estado', '')
+    compania_filtro = request.GET.get('compania', '') if request.user.is_superuser else ''
     if busqueda:
         voluntarios = voluntarios.filter(
             Q(nombre__icontains=busqueda) | Q(apellido__icontains=busqueda) |
@@ -5386,11 +5379,15 @@ def voluntarios_view(request):
         )
     if estado_filtro in {'aspirante', 'voluntario', 'baja'}:
         voluntarios = voluntarios.filter(estado_actual=estado_filtro)
+    if compania_filtro.isdigit():
+        voluntarios = voluntarios.filter(compania_id=int(compania_filtro))
     page_obj = Paginator(voluntarios, 10).get_page(request.GET.get('page'))
     return render(request, 'usuarios/voluntarios.html', {
         'page_obj': page_obj,
         'busqueda': busqueda,
         'estado_filtro': estado_filtro,
+        'compania_filtro': compania_filtro,
+        'companias_filtro': Compania.objects.all().order_by('nombre') if request.user.is_superuser else (),
         'puede_ver_rut': puede_ver_rut,
         'puede_ver_inactivos': puede_ver_inactivos,
     })
@@ -5414,6 +5411,9 @@ def voluntarios_exportar_excel_view(request):
     estado_filtro = request.GET.get('estado', '')
     if estado_filtro in {'aspirante', 'voluntario', 'baja'}:
         voluntarios = voluntarios.filter(estado_actual=estado_filtro)
+    compania_filtro = request.GET.get('compania', '') if request.user.is_superuser else ''
+    if compania_filtro.isdigit():
+        voluntarios = voluntarios.filter(compania_id=int(compania_filtro))
     workbook = openpyxl.Workbook()
     sheet = workbook.active
     sheet.title = 'Voluntarios'
