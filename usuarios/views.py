@@ -1683,12 +1683,15 @@ def exportar_estadisticas_operativas_excel(request):
         hoja.page_setup.fitToHeight = 0
         hoja.page_setup.orientation = 'landscape'
     from openpyxl.chart import BarChart, Reference
-    for nombre_hoja, titulo, celda, tipo in (
-        ('Emergencias por mes', 'Emergencias por mes', 'D2', 'col'),
-        ('Emergencias por tipo', 'Emergencias por tipo', 'L2', 'bar'),
-        ('Despachos por carro', 'Emergencias despachadas por carro', 'D18', 'bar'),
-        ('Top voluntarios', 'Participaciones por voluntario (Top 15)', 'L18', 'bar'),
-    ):
+    from openpyxl.chart.label import DataLabelList
+    configuracion_graficos = (
+        ('Emergencias por mes', 'Emergencias por mes', 'A1', 'col', 12),
+        ('Emergencias por tipo', 'Emergencias por tipo (Top 10)', 'A29', 'bar', 10),
+        ('Despachos por carro', 'Emergencias despachadas por carro (Top 10)', 'A57', 'bar', 10),
+        ('Top voluntarios', 'Participaciones por voluntario (Top 15)', 'A85', 'bar', 15),
+    )
+    graficos = []
+    for nombre_hoja, titulo, celda, tipo, max_elementos in configuracion_graficos:
         if nombre_hoja not in wb.sheetnames:
             continue
         origen = wb[nombre_hoja]
@@ -1698,19 +1701,38 @@ def exportar_estadisticas_operativas_excel(request):
         grafico.type = tipo
         grafico.style = 10
         grafico.title = titulo
-        grafico.y_axis.title = 'Cantidad'
-        grafico.height = 7
-        grafico.width = 14
-        serie = Reference(origen, min_col=origen.max_column, min_row=1, max_row=origen.max_row)
-        categorias = Reference(origen, min_col=1, min_row=2, max_row=origen.max_row)
+        grafico.height = 13
+        grafico.width = 22
+        ultima_fila = min(origen.max_row, max_elementos + 1)
+        serie = Reference(origen, min_col=origen.max_column, min_row=1, max_row=ultima_fila)
+        categorias = Reference(origen, min_col=1, min_row=2, max_row=ultima_fila)
         grafico.add_data(serie, titles_from_data=True)
         grafico.set_categories(categorias)
         grafico.legend = None
         grafico.varyColors = False
+        grafico.x_axis.tickLblPos = 'nextTo'
+        grafico.y_axis.tickLblPos = 'nextTo'
+        if tipo == 'bar':
+            grafico.x_axis.title = 'Cantidad'
+            grafico.y_axis.scaling.orientation = 'maxMin'
+            grafico.x_axis.majorGridlines = None
+        else:
+            grafico.x_axis.title = 'Mes'
+            grafico.y_axis.title = 'Emergencias'
+            grafico.y_axis.majorGridlines = None
+        grafico.dLbls = DataLabelList()
+        grafico.dLbls.showVal = True
+        grafico.dLbls.dLblPos = 'outEnd'
         for serie_grafico in grafico.series:
             serie_grafico.graphicalProperties.solidFill = 'DC3545'
             serie_grafico.graphicalProperties.line.solidFill = 'DC3545'
-        resumen.add_chart(grafico, celda)
+        graficos.append((celda, grafico))
+    if graficos:
+        hoja_graficos = wb.create_sheet('Gráficos')
+        hoja_graficos.sheet_view.showGridLines = False
+        hoja_graficos.sheet_view.zoomScale = 80
+        for celda, grafico in graficos:
+            hoja_graficos.add_chart(grafico, celda)
     resumen.sheet_view.showGridLines = False
     resumen.column_dimensions['A'].width = 42
     resumen.column_dimensions['B'].width = 34
