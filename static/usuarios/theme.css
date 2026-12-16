@@ -657,6 +657,57 @@ body.dark-mode .custom-scroll-list .form-check:hover {
     padding: 0.35em 0.65em;
 }
 
+/* Modales adaptables al zoom y a ventanas con poca altura.
+   El formulario puede envolver el cuerpo y el pie, por lo que también debe
+   participar del diseño flexible para que el desplazamiento no oculte acciones. */
+.modal .modal-dialog {
+    max-height: calc(100vh - 1rem);
+    max-height: calc(100dvh - 1rem);
+}
+
+.modal .modal-content {
+    max-height: calc(100vh - 1rem);
+    max-height: calc(100dvh - 1rem);
+    min-height: 0;
+    overflow: hidden;
+}
+
+.modal .modal-content > form {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.modal .modal-body {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+}
+
+.modal .modal-content > form > .modal-body {
+    flex: 1 1 auto;
+}
+
+.modal .modal-footer {
+    flex: 0 0 auto;
+}
+
+@media (max-width: 767.98px) {
+    .modal .modal-dialog {
+        max-height: calc(100vh - 1rem);
+        max-height: calc(100dvh - 1rem);
+        margin: 0.5rem !important;
+    }
+
+    .modal .modal-content {
+        max-height: calc(100vh - 1rem);
+        max-height: calc(100dvh - 1rem);
+    }
+}
+
 /* Dark mode para el botón de filtros */
 body.dark-mode .filter-toggle-btn {
     border-color: rgba(220, 53, 69, 0.5);
